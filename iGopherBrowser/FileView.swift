@@ -102,7 +102,6 @@ struct FileView: View {
                 VStack(spacing: 12) {
                     filenameLabel()
                     Button("Preview Document") {
-                        print(url)
                         QLURL = url
                     }
                     .accessibilityIdentifier("preview-document-button")

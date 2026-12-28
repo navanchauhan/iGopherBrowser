@@ -365,7 +365,6 @@ struct BrowserView: View {
         .sheet(
             isPresented: $showPreferences,
             onDismiss: {
-                print("badm", homeURL, homeURLString)
                 if let url = URL(string: homeURLString) {
                     self.homeURL = url
                 }
