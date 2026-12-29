@@ -43,7 +43,11 @@ struct BrowserView: View {
 
     @AppStorage("homeURL") var homeURL: URL = URL(string: "gopher://gopher.navan.dev:70/")!
     @AppStorage("accentColour", store: .standard) var accentColour: Color = .blue
+    #if os(Linux)
+    @AppStorage("linkColour", store: .standard) var linkColour: Color = .blue
+    #else
     @AppStorage("linkColour", store: .standard) var linkColour: Color = .white
+    #endif
     @AppStorage("shareThroughProxy", store: .standard) var shareThroughProxy: Bool = true
     @AppStorage("crtMode") var crtMode: Bool = false
     @AppStorage("crtPhosphorColor") var crtPhosphorColorRaw: String = CRTPhosphorColor.green.rawValue
@@ -90,6 +94,7 @@ struct BrowserView: View {
     @State private var showSearchInput = false
     @State var selectedSearchItem: Int?
 
+    @State private var sidebarFile: GopherNode?
     @State private var showPreferences = false
     @State private var showBookmarks = false
     @State private var showAddBookmark = false
@@ -250,7 +255,7 @@ struct BrowserView: View {
                             )
                         } else {
                             VStack {
-                                Text("Weird bug. Please Dismiss -> Press Go -> Try Again")
+                                Text("This search is no longer available.")
                                 Button("Dismiss") {
                                     self.showSearchInput = false
                                 }.onAppear {
@@ -263,7 +268,18 @@ struct BrowserView: View {
                     }
                 } else {
                     Spacer()
+                    #if os(Linux)
+                    VStack(spacing: 12) {
+                        Text("Welcome to iGopher Browser").font(.title)
+                        Text("Enter a Gopher address below or start at your home page.")
+                            .foregroundStyle(.secondary)
+                        Button("Open Home Page", action: handleHomeTap)
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding()
+                    #else
                     Text("Welcome to iGopher Browser")
+                    #endif
                     Spacer()
                 }
                 #if os(iOS)
@@ -272,6 +288,7 @@ struct BrowserView: View {
                         homeURL: homeURL,
                         shareThroughProxy: shareThroughProxy,
                         backwardStack: session.backwardStack,
+                        canGoBack: session.canGoBack,
                         forwardStack: session.forwardStack,
                         currentHost: currentHost,
                         showAddBookmark: $showAddBookmark,
@@ -282,7 +299,7 @@ struct BrowserView: View {
                         onGo: {
                             TelemetryDeck.signal(
                                 "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
-                            performGopherRequest(clearForward: false)
+                            performGopherRequest()
                         },
                         onHome: {
                             handleHomeTap()
@@ -300,6 +317,7 @@ struct BrowserView: View {
                         homeURL: homeURL,
                         shareThroughProxy: shareThroughProxy,
                         backwardStack: session.backwardStack,
+                        canGoBack: session.canGoBack,
                         forwardStack: session.forwardStack,
                         currentHost: currentHost,
                         showAddBookmark: $showAddBookmark,
@@ -308,7 +326,7 @@ struct BrowserView: View {
                         onGo: {
                             TelemetryDeck.signal(
                                 "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
-                            performGopherRequest(clearForward: false)
+                            performGopherRequest()
                         },
                         onHome: {
                             handleHomeTap()
@@ -324,7 +342,38 @@ struct BrowserView: View {
         }
         .onChange(of: selectedNode) { _, newValue in
             if let node = newValue {
+                selectedNode = nil
+                if let item = node.item, item.selector.hasPrefix("URL:"),
+                   let url = URL(string: String(item.selector.dropFirst(4))) {
+                    openURL(url: url)
+                    return
+                }
+                if let item = node.item {
+                    switch item.parsedItemType {
+                    case .text, .doc, .image, .gif, .movie, .sound, .bitmap, .binary:
+                        sidebarFile = node
+                        return
+                    case .search:
+                        session.searchContext = SearchContext(host: item.host, port: item.port, selector: item.selector)
+                        return
+                    default:
+                        break
+                    }
+                }
                 performGopherRequest(host: node.host, port: node.port, selector: node.selector)
+            }
+        }
+        .sheet(item: $sidebarFile) { node in
+            if let item = node.item {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button("Done") { sidebarFile = nil }
+                    }
+                    FileView(item: item)
+                }
+                .padding()
+                .frame(minWidth: 480, minHeight: 360)
             }
         }
         .onChange(of: session.searchContext) { _, newValue in
@@ -341,10 +390,13 @@ struct BrowserView: View {
         .sheet(
             isPresented: $showPreferences,
             onDismiss: {
-                print("badm", homeURL, homeURLString)
+                #if os(Linux)
+                homeURLString = homeURL.absoluteString
+                #else
                 if let url = URL(string: homeURLString) {
                     self.homeURL = url
                 }
+                #endif
             }
         ) {
             #if os(macOS)
@@ -425,17 +477,17 @@ struct BrowserView: View {
     
     private func goBack() {
         Task {
-            await session.goBack()
+            let succeeded = await session.goBack()
             syncSessionOutputs()
-            saveCurrentLocationToHistory()
+            if succeeded { saveCurrentLocationToHistory() }
         }
     }
     
     private func goForward() {
         Task {
-            await session.goForward()
+            let succeeded = await session.goForward()
             syncSessionOutputs()
-            saveCurrentLocationToHistory()
+            if succeeded { saveCurrentLocationToHistory() }
         }
     }
 
@@ -484,13 +536,13 @@ struct BrowserView: View {
         }
 
         Task {
-            await session.load(location, clearForward: clearForward)
+            let succeeded = await session.load(location, clearForward: clearForward)
             syncSessionOutputs()
             if let errorMessage = session.errorMessage {
                 TelemetryDeck.signal(
                     "applicationRequestError",
                     parameters: ["gopherURL": "\(session.urlText)", "errorMessage": errorMessage])
-            } else {
+            } else if succeeded {
                 saveCurrentLocationToHistory()
                 scrollToTop.toggle()
             }
@@ -530,6 +582,9 @@ struct BrowserView: View {
             selector: location.selector
         )
         modelContext.insert(historyItem)
+        #if os(Linux)
+        BrowserArchive.save(modelContext)
+        #endif
     }
 
     private func applyScreenshotLaunchStateIfNeeded() {
@@ -603,6 +658,7 @@ struct iOSToolbarView: View {
     let homeURL: URL
     let shareThroughProxy: Bool
     let backwardStack: [GopherLocation]
+    var canGoBack: Bool? = nil
     let forwardStack: [GopherLocation]
     let currentHost: String
     @Binding var showAddBookmark: Bool
@@ -658,7 +714,7 @@ struct iOSToolbarView: View {
                 // Navigation group
                 HStack(spacing: 4) {
                     navButton(icon: "chevron.left", accessibilityLabel: "Back", identifier: "back-button", action: onBack)
-                        .disabled(backwardStack.count < 2)
+                        .disabled(!(canGoBack ?? (backwardStack.count > 1)))
 
                     navButton(icon: "chevron.right", accessibilityLabel: "Forward", identifier: "forward-button", action: onForward)
                         .disabled(forwardStack.isEmpty)
@@ -766,6 +822,7 @@ struct macOSToolbarView: View {
     let homeURL: URL
     let shareThroughProxy: Bool
     let backwardStack: [GopherLocation]
+    let canGoBack: Bool
     let forwardStack: [GopherLocation]
     let currentHost: String
     @Binding var showAddBookmark: Bool
@@ -814,7 +871,7 @@ struct macOSToolbarView: View {
                 }
                 .liquidGlassInteractive()
                 .keyboardShortcut("[", modifiers: [.command])
-                .disabled(backwardStack.count < 2)
+                .disabled(!canGoBack)
                 .accessibilityIdentifier("back-button")
 
                 Button(action: onForward) {

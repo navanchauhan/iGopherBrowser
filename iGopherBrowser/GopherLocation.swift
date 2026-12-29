@@ -46,6 +46,12 @@ struct GopherLocation: Hashable, Identifiable, Sendable {
             return
         }
 
+        if let slash = raw.firstIndex(of: "/"), !raw[..<slash].contains(":") {
+            let host = slash == raw.startIndex ? defaultHost : String(raw[..<slash])
+            self.init(host: host, port: defaultPort, selector: String(raw[slash...]))
+            return
+        }
+
         let parts = raw.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
         let host = parts.first?.isEmpty == false ? parts[0] : defaultHost
 

@@ -13,6 +13,28 @@ import UIKit
 #endif
 import TelemetryDeck
 
+#if os(Linux)
+private final class BrowserLifecycle: NSApplicationDelegate {
+    static let shared = BrowserLifecycle()
+
+    nonisolated init() {
+        _ = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { _ in
+            MainActor.assumeIsolated {
+                LiveGopherFetcher.client.shutdown()
+                LoadedGopherFile.removeActivePreviews()
+                UserDefaults.standard.synchronize()
+            }
+        }
+    }
+
+    nonisolated func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+}
+#endif
+
 @main
 struct iGopherBrowserApp: App {
     var sharedModelContainer: ModelContainer = {
@@ -20,7 +42,11 @@ struct iGopherBrowserApp: App {
         let isUITesting = ProcessInfo.processInfo.arguments.contains("-uiTesting")
         let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: isUITesting)
         do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
+            let container = try ModelContainer(for: schema, configurations: [modelConfiguration])
+            #if os(Linux)
+            BrowserArchive.restore(into: container.mainContext)
+            #endif
+            return container
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
@@ -44,6 +70,9 @@ struct iGopherBrowserApp: App {
     }
 
     init() {
+        #if os(Linux)
+        NSApp.delegate = BrowserLifecycle.shared
+        #endif
         LaunchConfiguration.apply()
 
         let configuration = TelemetryDeck.Config(

@@ -10,11 +10,11 @@ import QuickLook
 import SwiftGopherClient
 import SwiftUI
 import TelemetryDeck
-#if os(macOS)
+#if os(macOS) || os(Linux)
 import AppKit
 #endif
 
-func determineFileType(data: Data) -> String? {
+nonisolated func determineFileType(data: Data) -> String? {
     let signatures: [Data: String] = [
         Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]): "png",
         Data([0xFF, 0xD8, 0xFF]): "jpeg",
@@ -46,16 +46,17 @@ func determineFileType(data: Data) -> String? {
 struct FileView: View {
     var item: GopherItem
     private let loader = GopherFileLoader()
-    @State private var fileContent: [String] = []
-    @State private var fileURL: URL?
-    @State private var QLURL: URL?
-    @State private var isSaving: Bool = false
-    @State private var downloadedData: Data?
-    @State private var showRawUnknown: Bool = false
     @State private var loadedFile: LoadedGopherFile?
     @State private var loadError: String?
-
-    // CRT Mode
+    @State private var operationMessage: String?
+    @State private var retryCount = 0
+    @State private var showRaw = false
+    @State private var isSaving = false
+    #if os(Linux)
+    @State private var previewImage: Image?
+    #else
+    @State private var previewURL: URL?
+    #endif
     @AppStorage("crtMode") var crtMode: Bool = false
     @AppStorage("crtPhosphorColor") var crtPhosphorColorRaw: String = CRTPhosphorColor.green.rawValue
 
@@ -64,187 +65,187 @@ struct FileView: View {
     }
 
     private var loadID: String {
-        "\(item.host):\(item.port)\(item.selector)"
+        "\(item.host):\(item.port)/\(item.selector)#\(item.parsedItemType)#\(retryCount)"
     }
 
     var body: some View {
-        if item.parsedItemType == .text {
-            GeometryReader { _ in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        filenameLabel()
-                        Spacer()
-                        if let _ = fileURL {
-                            downloadControl()
-                        }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc")
+                Text(item.message.isEmpty ? "Download" : item.message)
+                    .font(.headline)
+                    .lineLimit(2)
+                Spacer()
+                if let file = loadedFile {
+                    downloadControl(file)
+                }
+            }
+            if let error = loadError {
+                Text("Download failed").font(.headline)
+                Text(error).textSelection(.enabled)
+                Button("Retry") { retryCount += 1 }
+                    .accessibilityIdentifier("retry-download-button")
+            } else if let file = loadedFile {
+                Text("\(file.fileURL.pathExtension.uppercased())  \u{2022}  \(ByteCountFormatter.string(fromByteCount: Int64(file.data.count), countStyle: .file))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let operationMessage {
+                    Text(operationMessage).textSelection(.enabled)
+                }
+                if item.parsedItemType == .text {
+                    if file.data.count > GopherFileLoader.textPreviewLimit {
+                        Text("Showing the first 256 KB. Save the file to read the rest.")
                     }
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(fileContent.indices, id: \.self) { index in
-                                Text(fileContent[index])
-                                    .font(.system(.body, design: .monospaced))
-                                    .foregroundStyle(textColor)
-                                    .shadow(color: crtMode ? textColor.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
-                                    .textSelection(.enabled)
-                                    .padding(.vertical, 2)
+                            ForEach(file.textChunks.indices, id: \.self) { index in
+                                previewText(file.textChunks[index])
                             }
                         }
                     }
+                } else {
+                    binaryPreview(file)
                 }
+            } else {
+                ProgressView("Downloading file")
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding()
+        .task(id: loadID) { await loadFile() }
+        #if os(Linux)
+        .onDisappear {
+            previewImage = nil
+            loadedFile = nil
+        }
+        #endif
+    }
+
+    private func previewText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(.body, design: .monospaced))
+            .foregroundStyle(textColor)
+            .shadow(color: crtMode ? textColor.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
+            .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .task(id: loadID) { await loadFile() }
-            .listStyle(PlainListStyle())
-        } else if [.doc, .image, .gif, .movie, .sound, .bitmap].contains(item.parsedItemType) {  // Preview Document: .pdf, .docx, e.t.c
-            // QuickLook + Download
-            if let url = fileURL {
-                VStack(spacing: 12) {
-                    filenameLabel()
-                    Button("Preview Document") {
-                        print(url)
-                        QLURL = url
-                    }
+    }
+
+    @ViewBuilder
+    private func binaryPreview(_ file: LoadedGopherFile) -> some View {
+        if file.fileURL.pathExtension != "bin" || item.parsedItemType != .binary {
+            #if os(Linux)
+            if let previewImage {
+                previewImage.resizable().scaledToFit()
+                    .accessibilityLabel(item.message)
+            }
+            if file.fileURL.pathExtension != "bin" {
+                Button("Open in Default App") { openPreview(file) }
                     .accessibilityIdentifier("preview-document-button")
-                    .quickLookPreview($QLURL)
-                    downloadControl()
-                }
-            } else {
-                Text(loadError ?? "Loading Document...")
-                    .task(id: loadID) { await loadFile() }
             }
-        } else {
-            // Unknown type: offer two options — Show Raw and Save As
-            if let _ = fileURL {
-                VStack(alignment: .leading, spacing: 12) {
-                    filenameLabel()
-                    HStack(spacing: 12) {
-                        Button(showRawUnknown ? "Hide Raw" : "Show Raw") {
-                            showRawUnknown.toggle()
-                        }
-                        .accessibilityIdentifier("show-raw-button")
-                        downloadControl()
-                    }
-                    if showRawUnknown, let data = downloadedData {
-                        ScrollView {
-                            Text(rawText(from: data))
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(textColor)
-                                .shadow(color: crtMode ? textColor.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(maxHeight: 400)
-                    }
-                }
-                .padding()
-            } else {
-                Text(loadError ?? "Loading...")
-                    .task(id: loadID) { await loadFile() }
-            }
+            #else
+            Button("Preview Document") { previewURL = file.fileURL }
+                .accessibilityIdentifier("preview-document-button")
+                .quickLookPreview($previewURL)
+            #endif
+        }
+        Button(showRaw ? "Hide Raw" : "Show Raw") { showRaw.toggle() }
+            .accessibilityIdentifier("show-raw-button")
+        if showRaw {
+            if file.data.count > 4096 { Text("Showing the first 4 KB.") }
+            ScrollView { previewText(file.rawPreview) }
         }
     }
 
     private func loadFile() async {
+        loadedFile = nil
+        loadError = nil
+        operationMessage = nil
+        showRaw = false
+        #if os(Linux)
+        previewImage = nil
+        #else
+        previewURL = nil
+        #endif
         do {
-            let loaded = try await loader.load(item)
-            loadedFile = loaded
-            fileURL = loaded.fileURL
-            downloadedData = loaded.data
-            fileContent = loaded.textChunks
-            loadError = nil
-
-            if item.parsedItemType != .text && determineFileType(data: loaded.data) == nil {
-                TelemetryDeck.signal(
-                    "applicationUnableToDetectFiletype",
-                    parameters: ["gopherURL": "\(item.host):\(item.port)\(item.selector)"])
+            let file = try await loader.load(item)
+            try Task.checkCancellation()
+            loadedFile = file
+            if file.fileURL.pathExtension == "bin" {
+                TelemetryDeck.signal("applicationUnableToDetectFiletype",
+                                     parameters: ["gopherURL": "\(item.host):\(item.port)\(item.selector)"])
             }
+            #if os(Linux)
+            if ["png", "gif", "jpeg", "bmp"].contains(file.fileURL.pathExtension),
+               file.data.count <= 8 * 1024 * 1024, let image = NSImage(data: file.data) {
+                previewImage = Image(nsImage: image)
+            }
+            #endif
         } catch is CancellationError {
             return
         } catch {
-            loadError = "Unable to fetch file due to network error."
-            fileContent = [loadError ?? ""]
+            if !Task.isCancelled { loadError = error.localizedDescription }
         }
     }
 
-    // MARK: - Download / Save helpers
-    @ViewBuilder
-    private func downloadControl() -> some View {
-        if let url = fileURL {
-            #if os(macOS)
-            Button {
-                saveFile(from: url)
-            } label: {
-                Label("Save As…", systemImage: "square.and.arrow.down")
-            }
-            .disabled(isSaving)
-            #else
-            ShareLink(item: url) {
-                Label("Save As…", systemImage: "square.and.arrow.up")
-            }
-            #endif
-        }
-    }
-
-    #if os(macOS)
-    private func saveFile(from tempURL: URL) {
-        isSaving = true
-        defer { isSaving = false }
-        let panel = NSSavePanel()
-        panel.canCreateDirectories = true
-        panel.isExtensionHidden = false
-        panel.nameFieldStringValue = defaultFileName(basedOn: tempURL)
-        if panel.runModal() == .OK, let destURL = panel.url {
-            do {
-                if FileManager.default.fileExists(atPath: destURL.path) {
-                    try FileManager.default.removeItem(at: destURL)
+    #if os(Linux)
+    private func openPreview(_ file: LoadedGopherFile) {
+        operationMessage = nil
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xdg-open")
+        process.arguments = [file.fileURL.path]
+        process.terminationHandler = { process in
+            Task { @MainActor in
+                if loadedFile === file && process.terminationStatus != 0 {
+                    operationMessage = "Could not open the preview. Save the file and choose an application."
                 }
-                try FileManager.default.copyItem(at: tempURL, to: destURL)
-                TelemetryDeck.signal("applicationSavedFile", parameters: [
-                    "file": destURL.lastPathComponent
-                ])
-            } catch {
-                print("Failed to save file: \(error)")
             }
         }
-    }
-
-    private func defaultFileName(basedOn tempURL: URL) -> String {
-        let baseExt = tempURL.pathExtension.isEmpty ? "bin" : tempURL.pathExtension
-        var base = item.message.trimmingCharacters(in: .whitespacesAndNewlines)
-        if base.isEmpty { base = "download" }
-        // Remove path separators and illegal characters
-        let invalid = CharacterSet(charactersIn: "/\\?%*|:\"<>\n\r")
-        base = base.components(separatedBy: invalid).joined(separator: "-")
-        if base.lowercased().hasSuffix(".\(baseExt.lowercased())") {
-            return base
-        } else {
-            return "\(base).\(baseExt)"
+        do {
+            try process.run()
+        } catch {
+            operationMessage = "Could not open the preview. \(error.localizedDescription)"
         }
     }
     #endif
 
-    // MARK: - UI helpers
     @ViewBuilder
-    private func filenameLabel() -> some View {
-        let name = item.message.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty {
-            HStack(spacing: 8) {
-                Image(systemName: "doc")
-                    .foregroundStyle(crtMode ? textColor : .secondary)
-                Text(name)
-                    .font(.subheadline)
-                    .foregroundStyle(crtMode ? textColor : .secondary)
-            }
-            .shadow(color: crtMode ? textColor.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
+    private func downloadControl(_ file: LoadedGopherFile) -> some View {
+        #if os(macOS) || os(Linux)
+        Button {
+            saveFile(file)
+        } label: {
+            Label("Save As\u{2026}", systemImage: "square.and.arrow.down")
         }
+        .disabled(isSaving)
+        .accessibilityIdentifier("save-file-button")
+        #else
+        ShareLink(item: file.fileURL) {
+            Label("Save As\u{2026}", systemImage: "square.and.arrow.up")
+        }
+        #endif
     }
 
-    private func rawText(from data: Data) -> String {
-        if let string = String(data: data, encoding: .utf8), string.isEmpty == false {
-            return string
+    #if os(macOS) || os(Linux)
+    private func saveFile(_ file: LoadedGopherFile) {
+        let panel = NSSavePanel()
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.nameFieldStringValue = file.suggestedName
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        isSaving = true
+        operationMessage = "Saving file\u{2026}"
+        Task {
+            defer { isSaving = false }
+            do {
+                try await Task.detached(priority: .userInitiated) { try file.save(to: destination) }.value
+                guard loadedFile === file else { return }
+                operationMessage = "Saved to \(destination.path)"
+                TelemetryDeck.signal("applicationSavedFile", parameters: ["file": destination.lastPathComponent])
+            } catch {
+                guard loadedFile === file else { return }
+                operationMessage = "Could not save the file. \(error.localizedDescription)"
+            }
         }
-        // Fallback to hex representation
-        return data.map { String(format: "%02X", $0) }.joined(separator: " ")
     }
+    #endif
 }

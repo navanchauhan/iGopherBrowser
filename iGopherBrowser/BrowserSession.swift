@@ -16,6 +16,10 @@ final class BrowserSession {
     var items: [GopherItem] = []
     var hosts: [GopherNode] = []
     var currentLocation: GopherLocation?
+    var canGoBack: Bool {
+        errorMessage != nil ? !backwardStack.isEmpty : backwardStack.count > 1
+    }
+
     var backwardStack: [GopherLocation] = []
     var forwardStack: [GopherLocation] = []
     var searchContext: SearchContext?
@@ -26,7 +30,7 @@ final class BrowserSession {
 
     @ObservationIgnored private let fetcher: any GopherFetching
     @ObservationIgnored private let cache: any GopherResponseCaching
-    @ObservationIgnored private var currentTask: Task<Void, Never>?
+    @ObservationIgnored private var currentTask: Task<[GopherItem], Error>?
     @ObservationIgnored private var requestID = UUID()
 
     var findMatches: [Int] {
@@ -48,67 +52,81 @@ final class BrowserSession {
         currentTask?.cancel()
     }
 
-    func load(_ location: GopherLocation, clearForward: Bool = true) async {
-        guard let normalized = normalizedSearchLocation(location) else {
-            isLoading = false
-            return
-        }
-
+    @discardableResult
+    func load(_ location: GopherLocation, clearForward: Bool = true) async -> Bool {
+        guard !Task.isCancelled else { return false }
         currentTask?.cancel()
+        currentTask = nil
         requestID = UUID()
         let activeRequestID = requestID
 
+        guard let normalized = normalizedSearchLocation(location) else {
+            isLoading = false
+            return false
+        }
+
         urlText = normalized.displayString
-        currentLocation = normalized
         isLoading = true
         errorMessage = nil
 
         if let cachedItems = cache.cachedItems(for: normalized) {
             apply(cachedItems, for: normalized, clearForward: clearForward)
             isLoading = false
-            return
+            return true
         }
 
-        currentTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-
-            do {
-                let response = try await fetcher.fetch(normalized)
-                try Task.checkCancellation()
-                guard self.requestID == activeRequestID else { return }
-
-                self.cache.store(response, for: normalized)
-                self.apply(response, for: normalized, clearForward: clearForward)
-            } catch is CancellationError {
-                return
-            } catch {
-                guard self.requestID == activeRequestID else { return }
-
-                self.errorMessage = String(describing: error)
-                self.items = []
-            }
-
-            if self.requestID == activeRequestID {
-                self.isLoading = false
-            }
+        let task = Task { @MainActor [fetcher] in
+            try await fetcher.fetch(normalized)
         }
-
-        await currentTask?.value
+        currentTask = task
+        let result = await withTaskCancellationHandler {
+            await task.result
+        } onCancel: {
+            task.cancel()
+        }
+        guard requestID == activeRequestID else { return false }
+        currentTask = nil
+        isLoading = false
+        if Task.isCancelled || task.isCancelled {
+            urlText = currentLocation?.displayString ?? ""
+            return false
+        }
+        switch result {
+        case .success(let response):
+            cache.store(response, for: normalized)
+            apply(response, for: normalized, clearForward: clearForward)
+            return true
+        case .failure(is CancellationError):
+            urlText = currentLocation?.displayString ?? ""
+            return false
+        case .failure(let error):
+            currentLocation = normalized
+            errorMessage = error.localizedDescription
+            items = []
+            return false
+        }
     }
 
-    func goBack() async {
-        guard backwardStack.count >= 2 else { return }
-
-        let current = backwardStack.removeLast()
+    @discardableResult
+    func goBack() async -> Bool {
+        guard let current = backwardStack.last else { return false }
+        if errorMessage != nil {
+            return await load(current, clearForward: false)
+        }
+        let previousStack = backwardStack.dropLast()
+        guard let previous = previousStack.last,
+              await load(previous, clearForward: false) else { return false }
+        backwardStack = Array(previousStack)
         forwardStack.append(current)
-        let previous = backwardStack.removeLast()
-
-        await load(previous, clearForward: false)
+        return true
     }
 
-    func goForward() async {
-        guard let next = forwardStack.popLast() else { return }
-        await load(next, clearForward: false)
+    @discardableResult
+    func goForward() async -> Bool {
+        guard let next = forwardStack.last,
+              await load(next, clearForward: false) else { return false }
+        forwardStack.removeLast()
+        return true
     }
 
     private func normalizedSearchLocation(_ location: GopherLocation) -> GopherLocation? {

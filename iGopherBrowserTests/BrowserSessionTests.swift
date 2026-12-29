@@ -50,10 +50,55 @@ struct BrowserSessionTests {
         }
         try? await Task.sleep(for: .milliseconds(10))
         await session.load(GopherLocation(host: "example.com", selector: "/fast"))
-        await slow.value
+        _ = await slow.value
 
         #expect(session.items.map(\.message) == ["Fast"])
         #expect(session.currentLocation?.selector == "/fast")
+    }
+
+    @Test("Cancelling navigation keeps the last committed page")
+    func cancelledNavigation() async {
+        let fetcher = MockGopherFetcher(
+            itemsBySelector: ["/": [FixtureItems.info("Home")]],
+            delayedSelectors: ["/slow"]
+        )
+        let session = BrowserSession(fetcher: fetcher)
+        let home = GopherLocation(host: "example.com")
+        await session.load(home)
+        let transfer = Task {
+            await session.load(GopherLocation(host: "example.com", selector: "/slow"))
+        }
+        for _ in 0..<100 where !session.isLoading { await Task.yield() }
+        #expect(session.isLoading)
+        transfer.cancel()
+        let succeeded = await transfer.value
+        #expect(!succeeded)
+        #expect(session.isLoading == false)
+        #expect(session.errorMessage == nil)
+        #expect(session.items.map(\.message) == ["Home"])
+        #expect(session.urlText == home.displayString)
+        #expect(session.backwardStack == [home])
+    }
+
+    @Test("A failed forward request can be retried without losing navigation history")
+    func failedForwardRetry() async {
+        let fetcher = MockGopherFetcher(itemsBySelector: [:])
+        let session = BrowserSession(fetcher: fetcher)
+        let home = GopherLocation(host: "example.com")
+        let next = GopherLocation(host: "example.com", selector: "/next")
+        await session.load(home)
+        await session.load(next)
+        await session.goBack()
+        fetcher.throwingSelectors = [next.selector]
+        let succeeded = await session.goForward()
+        #expect(!succeeded)
+        #expect(session.backwardStack == [home])
+        #expect(session.forwardStack == [next])
+        fetcher.throwingSelectors = []
+        await session.goForward()
+        #expect(session.backwardStack == [home, next])
+        #expect(session.forwardStack.isEmpty)
+        #expect(session.errorMessage == nil)
     }
 
     @Test("No-op cache leaves fetching behavior unchanged")
@@ -66,6 +111,20 @@ struct BrowserSessionTests {
         await session.load(GopherLocation(host: "example.com", selector: "/"))
 
         #expect(session.items.map(\.message) == ["Fresh"])
+    }
+
+    @Test("Back returns to the only visited page after a failed request")
+    func backAfterError() async {
+        let fetcher = MockGopherFetcher(itemsBySelector: ["/": [FixtureItems.info("Home")]],
+                                        throwingSelectors: ["/broken"])
+        let session = BrowserSession(fetcher: fetcher)
+        await session.load(GopherLocation(host: "example.com", selector: "/"))
+        #expect(!session.canGoBack)
+        await session.load(GopherLocation(host: "example.com", selector: "/broken"))
+        #expect(session.canGoBack)
+        await session.goBack()
+        #expect(session.items.map(\.message) == ["Home"])
+        #expect(!session.canGoBack)
     }
 
     @Test("Fetch errors clear items and expose an error state")
@@ -99,14 +158,15 @@ struct BrowserSessionTests {
 }
 
 private enum FixtureItems {
-    static func info(_ message: String) -> gopherItem {
-        var item = gopherItem(rawLine: "i\(message)\tfake\tlocalhost\t70")
+    static func info(_ message: String) -> GopherItem {
+        var item = GopherItem(rawLine: "i\(message)\tfake\tlocalhost\t70")
         item.message = message
         return item
     }
 
-    static func directory(_ message: String, selector: String) -> gopherItem {
-        var item = gopherItem(rawLine: "1\(message)\t\(selector)\texample.com\t70")
+    static func directory(_ message: String, selector: String) -> GopherItem {
+        var item = GopherItem(rawLine: "1\(message)\t\(selector)\texample.com\t70")
+        item.parsedItemType = getGopherFileType(item: String(item.rawLine.prefix(1)))
         item.message = message
         item.host = "example.com"
         item.port = 70
@@ -114,8 +174,9 @@ private enum FixtureItems {
         return item
     }
 
-    static func search(_ message: String, selector: String) -> gopherItem {
-        var item = gopherItem(rawLine: "7\(message)\t\(selector)\texample.com\t70")
+    static func search(_ message: String, selector: String) -> GopherItem {
+        var item = GopherItem(rawLine: "7\(message)\t\(selector)\texample.com\t70")
+        item.parsedItemType = getGopherFileType(item: String(item.rawLine.prefix(1)))
         item.message = message
         item.host = "example.com"
         item.port = 70
@@ -125,13 +186,13 @@ private enum FixtureItems {
 }
 
 private final class MockGopherFetcher: GopherFetching {
-    var itemsBySelector: [String: [gopherItem]]
+    var itemsBySelector: [String: [GopherItem]]
     var delayedSelectors: Set<String>
     var throwingSelectors: Set<String>
     private(set) var requestedSelectors: [String] = []
 
     init(
-        itemsBySelector: [String: [gopherItem]],
+        itemsBySelector: [String: [GopherItem]],
         delayedSelectors: Set<String> = [],
         throwingSelectors: Set<String> = []
     ) {
@@ -140,7 +201,7 @@ private final class MockGopherFetcher: GopherFetching {
         self.throwingSelectors = throwingSelectors
     }
 
-    func fetch(_ location: GopherLocation) async throws -> [gopherItem] {
+    func fetch(_ location: GopherLocation) async throws -> [GopherItem] {
         requestedSelectors.append(location.selector)
         if throwingSelectors.contains(location.selector) {
             throw URLError(.cannotConnectToHost)

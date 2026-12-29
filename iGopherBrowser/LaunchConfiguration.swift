@@ -43,7 +43,12 @@ enum LaunchConfiguration {
         }
 
         if let url = homeURL(from: arguments) {
+            #if os(Linux)
+            // Foundation on Linux stores just the path when given a URL.
+            UserDefaults.standard.set(url.absoluteString, forKey: "homeURL")
+            #else
             UserDefaults.standard.set(url, forKey: "homeURL")
+            #endif
         }
     }
 

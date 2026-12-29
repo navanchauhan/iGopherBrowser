@@ -7,53 +7,179 @@ import Foundation
 import GopherHelpers
 import SwiftGopherClient
 
-struct LoadedGopherFile {
+enum GopherFileError: LocalizedError, Equatable {
+    case empty, binaryText, incomplete(String), server(String), directoryDestination, writeFailed
+
+    nonisolated var errorDescription: String? {
+        switch self {
+        case .directoryDestination: return "Choose a file name instead of an existing folder."
+        case .writeFailed: return "Check available disk space and write permissions, or choose another folder."
+        case .empty: return "The server returned an empty response."
+        case .binaryText: return "The server sent binary data instead of text."
+        case .incomplete(let type): return "The \(type.uppercased()) file is incomplete or damaged."
+        case .server(let reason): return "The server reported \(reason)"
+        }
+    }
+}
+
+final class LoadedGopherFile: Sendable {
+    #if os(Linux)
+    nonisolated private static let previewRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("iGopherBrowser-" + UUID().uuidString, isDirectory: true)
+
+    nonisolated static func removeActivePreviews() {
+        try? FileManager.default.removeItem(at: previewRoot)
+    }
+    #endif
+
     let fileURL: URL
     let data: Data
     let textChunks: [String]
+    let suggestedName: String
+
+    nonisolated fileprivate init(data: Data, type: String, displayName: String, textChunks: [String]) throws {
+        self.data = data
+        self.textChunks = textChunks
+        let invalid = CharacterSet(charactersIn: "/\\?%*|:\"<>").union(.controlCharacters)
+        let name = displayName.components(separatedBy: invalid).joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".")))
+        let base = name.isEmpty ? "download" : String(name.prefix(120))
+        suggestedName = base.lowercased().hasSuffix(".\(type)") ? base : "\(base).\(type)"
+
+        #if os(Linux)
+        try FileManager.default.createDirectory(at: Self.previewRoot, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let directory = Self.previewRoot.appendingPathComponent(UUID().uuidString)
+        #else
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        #endif
+        fileURL = directory.appendingPathComponent("preview.\(type)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        do {
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent())
+    }
+
+    nonisolated func save(to destination: URL) throws {
+        var directory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: destination.path, isDirectory: &directory),
+           directory.boolValue {
+            throw GopherFileError.directoryDestination
+        }
+        do {
+            try data.write(to: destination, options: .atomic)
+        } catch {
+            throw GopherFileError.writeFailed
+        }
+    }
+
+    nonisolated var rawPreview: String {
+        let bytes = data.prefix(4096)
+        if !bytes.contains(0), let text = String(data: bytes, encoding: .utf8) {
+            return text
+        }
+        return bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+    }
 }
 
 struct GopherFileLoader {
-    private let client = GopherClient()
+    nonisolated static let textPreviewLimit = 256 * 1024
 
     func load(_ item: GopherItem) async throws -> LoadedGopherFile {
-        let response = try await client.sendRequest(
-            to: item.host,
-            port: item.port,
-            message: "\(item.selector)\r\n"
+        let data = try await LiveGopherFetcher.client.sendRawRequest(
+            to: item.host, port: item.port, message: "\(item.selector)\r\n"
         )
-        guard let data = response.first?.rawData else {
-            throw CocoaError(.fileReadUnknown)
-        }
-
-        return try Self.loadedFile(
-            from: data,
-            displayName: item.message,
-            parsedTypeIsText: item.parsedItemType == .text
-        )
+        try Task.checkCancellation()
+        let name = item.message
+        let isText = item.parsedItemType == .text
+        let file = try await Task.detached(priority: .userInitiated) {
+            try Self.loadedFile(from: data, displayName: name, parsedTypeIsText: isText)
+        }.value
+        try Task.checkCancellation()
+        return file
     }
 
-    static func loadedFile(
-        from data: Data,
+    nonisolated static func loadedFile(
+        from response: Data,
         displayName: String,
         parsedTypeIsText: Bool
     ) throws -> LoadedGopherFile {
-        let fileExtension = parsedTypeIsText ? "txt" : determineFileType(data: data) ?? "unknown"
-        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(
-            "\(UUID().uuidString).\(fileExtension)"
-        )
-        try data.write(to: fileURL)
-
-        let chunks: [String]
-        if parsedTypeIsText, let string = String(data: data, encoding: .utf8) {
+        guard !response.isEmpty else { throw GopherFileError.empty }
+        if response.first == Character("3").asciiValue,
+           let line = String(data: response.prefix(1024).prefix(while: { $0 != 10 }), encoding: .utf8) {
+            let fields = line.dropFirst().split(separator: "\t", omittingEmptySubsequences: false)
+            if fields.count >= 4, Int(fields[3].trimmingCharacters(in: .whitespacesAndNewlines)) != nil {
+                throw GopherFileError.server(String(fields[0].prefix(200)))
+            }
+        }
+        var data = response
+        var chunks: [String] = []
+        var type = parsedTypeIsText ? "txt" : determineFileType(data: data) ?? "bin"
+        if parsedTypeIsText {
+            guard !data.contains(0) else { throw GopherFileError.binaryText }
+            // Some servers close the connection without dot framing. Only unescape framed text.
+            if data == Data(".\r\n".utf8) || data.suffix(5) == Data("\r\n.\r\n".utf8) {
+                data.removeLast(3)
+                if data.starts(with: "..".utf8) { data.removeFirst() }
+                let doubledDot = Data("\r\n..".utf8)
+                if data.range(of: doubledDot) != nil {
+                    var result = Data()
+                    var start = data.startIndex
+                    while let range = data.range(of: doubledDot, in: start..<data.endIndex) {
+                        result.append(data[start..<(range.upperBound - 1)])
+                        start = range.upperBound
+                    }
+                    result.append(data[start...])
+                    data = result
+                }
+            }
+            let string = String(decoding: data.prefix(textPreviewLimit), as: UTF8.self)
+                .replacingOccurrences(of: "\r\n", with: "\n")
             let lines = string.components(separatedBy: .newlines)
             chunks = stride(from: 0, to: lines.count, by: 100).map {
                 lines[$0..<min($0 + 100, lines.count)].joined(separator: "\n")
             }
         } else {
-            chunks = []
+            if type == "wav" {
+                switch String(decoding: data.dropFirst(8).prefix(4), as: UTF8.self) {
+                case "WEBP": type = "webp"
+                case "AVI ": type = "avi"
+                case "WAVE": break
+                default: type = "bin"
+                }
+            }
+            if type == "docx" && !displayName.lowercased().hasSuffix(".docx") { type = "zip" }
+            try validate(data, type: type)
         }
+        return try LoadedGopherFile(data: data, type: type, displayName: displayName, textChunks: chunks)
+    }
 
-        return LoadedGopherFile(fileURL: fileURL, data: data, textChunks: chunks)
+    // Gopher has no content length. Check mandatory end markers for formats that provide one.
+    private nonisolated static func validate(_ data: Data, type: String) throws {
+        let complete: Bool
+        switch type {
+        case "png":
+            complete = data.count >= 57 && data.dropFirst(12).prefix(4) == Data("IHDR".utf8)
+                && data.suffix(12) == Data([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130])
+        case "bmp", "wav", "webp", "avi":
+            let offset = type == "bmp" ? 2 : 4
+            let size = data.dropFirst(offset).prefix(4).reversed().reduce(0) { ($0 << 8) | Int($1) }
+            complete = data.count >= (type == "bmp" ? 26 : 12) && data.count >= size + (type == "bmp" ? 0 : 8)
+        case "gif": complete = data.count >= 14 && data.last == 0x3b
+        case "jpeg": complete = data.count > 4 && data.suffix(2) == Data([0xff, 0xd9])
+        case "pdf": complete = data.suffix(1024).range(of: Data("%%EOF".utf8)) != nil
+        case "zip", "docx":
+            complete = data.count >= 22 && data.suffix(65557).range(of: Data([80, 75, 5, 6])) != nil
+        default: return
+        }
+        guard complete else { throw GopherFileError.incomplete(type) }
     }
 }

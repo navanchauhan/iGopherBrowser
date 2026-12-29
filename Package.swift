@@ -1,6 +1,12 @@
 // swift-tools-version: 6.1
 
+import Foundation
 import PackageDescription
+
+let omniKitPath = Context.environment["OMNIKIT_PATH"].flatMap { $0.isEmpty ? nil : $0 }
+let omniKit: Package.Dependency = .package(
+    name: "swift-omnikit", path: omniKitPath ?? "Vendor/swift-omnikit"
+)
 
 var adwaitaSwiftSettings: [SwiftSetting] = [
     .swiftLanguageMode(.v5),
@@ -27,8 +33,8 @@ let package = Package(
         .executable(name: "iGopherBrowserAdwaita", targets: ["iGopherBrowserAdwaita"]),
     ],
     dependencies: [
-        .package(path: "../../GitHub-Repos/swift-omnikit"),
-        .package(url: "https://github.com/navanchauhan/swift-gopher.git", branch: "master"),
+        omniKit,
+        .package(url: "https://github.com/navanchauhan/swift-gopher.git", revision: "6026f224b3e371042daae64ffcf45a3edd11e39b"),
         .package(url: "https://github.com/apple/swift-nio.git", "2.69.0"..<"2.84.0"),
         .package(url: "https://github.com/apple/swift-collections.git", "1.0.0"..<"1.3.0"),
     ],
@@ -54,6 +60,7 @@ let package = Package(
                 .product(name: "SwiftData", package: "swift-omnikit"),
                 .product(name: "SwiftGopherClient", package: "swift-gopher"),
                 .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio", condition: .when(platforms: [.linux])),
                 "TelemetryDeck",
             ],
             path: "iGopherBrowser",
@@ -64,6 +71,19 @@ let package = Package(
                 "Preview Content",
             ],
             swiftSettings: adwaitaSwiftSettings
+        ),
+        .testTarget(
+            name: "iGopherBrowserAdwaitaTests",
+            dependencies: [
+                "iGopherBrowserAdwaita",
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio", condition: .when(platforms: [.linux])),
+            ],
+            path: "iGopherBrowserTests",
+            exclude: ["ViewSurfaceRenderingTests.swift"],
+            swiftSettings: adwaitaSwiftSettings + [
+                .unsafeFlags(["-module-alias", "iGopherBrowser=iGopherBrowserAdwaita"]),
+            ]
         ),
     ]
 )

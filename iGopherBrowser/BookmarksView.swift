@@ -69,6 +69,15 @@ struct BookmarksHistoryView: View {
             }
             #else
             .toolbar {
+                #if os(Linux)
+                ToolbarItem(placement: .cancellationAction) {
+                    if selectedSection == .history {
+                        Button("Clear History", action: clearHistory)
+                            .disabled(historyItems.isEmpty)
+                            .accessibilityIdentifier("clear-history-button")
+                    }
+                }
+                #endif
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         dismiss()
@@ -199,18 +208,27 @@ struct BookmarksHistoryView: View {
         for index in offsets {
             modelContext.delete(bookmarks[index])
         }
+        #if os(Linux)
+        BrowserArchive.save(modelContext)
+        #endif
     }
 
     private func deleteHistoryItems(items: [HistoryItem], at offsets: IndexSet) {
         for index in offsets {
             modelContext.delete(items[index])
         }
+        #if os(Linux)
+        BrowserArchive.save(modelContext)
+        #endif
     }
 
     private func clearHistory() {
         for item in historyItems {
             modelContext.delete(item)
         }
+        #if os(Linux)
+        BrowserArchive.save(modelContext)
+        #endif
     }
 }
 
@@ -279,6 +297,9 @@ struct AddBookmarkView: View {
             selector: selector
         )
         modelContext.insert(bookmark)
+        #if os(Linux)
+        BrowserArchive.save(modelContext)
+        #endif
         dismiss()
     }
 }

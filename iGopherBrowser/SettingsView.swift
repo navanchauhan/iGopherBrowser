@@ -11,6 +11,7 @@ import TelemetryDeck
 import AppKit
 #endif
 
+#if !os(Linux)
 extension Color: @retroactive RawRepresentable {
 
     public init?(rawValue: String) {
@@ -60,12 +61,17 @@ extension Color: @retroactive RawRepresentable {
     }
 
 }
+#endif
 
 struct SettingsView: View {
     @Environment(\.colorScheme) var colorScheme
 
     @AppStorage("accentColour", store: .standard) var accentColour: Color = .blue
+    #if os(Linux)
+    @AppStorage("linkColour", store: .standard) var linkColour: Color = .blue
+    #else
     @AppStorage("linkColour", store: .standard) var linkColour: Color = .white
+    #endif
     @AppStorage("shareThroughProxy", store: .standard) var shareThroughProxy: Bool = true
     @AppStorage("telemetryOptOut", store: .standard) var telemetryOptOut: Bool = false
 
@@ -256,33 +262,16 @@ struct SettingsView: View {
                         .textFieldStyle(RoundedBorderTextFieldStyle())
                         .autocorrectionDisabled(true)
                         .accessibilityIdentifier("settings-home-url-field")
-                        .onSubmit {
-                            if let url = URL(string: homeURLString) {
-                                self.homeURL = url
-                            }
-                        }
+                        .onSubmit { saveHomePage() }
                     HStack {
-                        Button(
-                            "Save",
-                            action: {
-                                if let url = URL(string: homeURLString) {
-                                    homeURL = url
-                                    print("Saved \(self.homeURL)")
-                                    #if os(iOS)
-                                        dismiss()
-                                    #endif
-                                } else {
-                                    self.alertMessage =
-                                        "Unable to convert \(homeURLString) to a URL"
-                                    self.showAlert = true
-                                }
-                            })
+                        Button("Save", action: saveHomePage)
                         .accessibilityIdentifier("settings-save-button")
                         Button(
                             "Reset Preferences",
                             action: {
                                 self.homeURL = URL(string: "gopher://gopher.navan.dev:70/")!
-                                #if os(iOS)
+                                self.homeURLString = homeURL.absoluteString
+                                #if os(iOS) || os(Linux)
                                     dismiss()
                                 #endif
                             })
@@ -379,6 +368,20 @@ struct SettingsView: View {
         } message: {
             Text(alertMessage)
         }
+    }
+
+    private func saveHomePage() {
+        let address = homeURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = address.contains("://") ? address : "gopher://" + address
+        guard let url = URL(string: value), url.scheme?.lowercased() == "gopher",
+              let host = url.host, !host.isEmpty, (1...65535).contains(url.port ?? 70) else {
+            alertMessage = "Enter a Gopher address such as gopher://gopher.navan.dev:70/."
+            showAlert = true
+            return
+        }
+        homeURL = url
+        homeURLString = url.absoluteString
+        dismiss()
     }
 
     private var smartDefaultLinkColor: Color {

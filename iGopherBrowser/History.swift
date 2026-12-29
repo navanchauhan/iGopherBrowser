@@ -30,3 +30,7 @@ final class HistoryItem {
         "\(host):\(port)\(selector)"
     }
 }
+
+#if os(Linux)
+extension HistoryItem: Codable {}
+#endif

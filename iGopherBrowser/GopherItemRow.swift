@@ -23,9 +23,13 @@ struct GopherItemRow: View {
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(textColor)
                 .shadow(color: crtMode ? textColor.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
+                #if os(Linux)
+                .listRowSeparator(.hidden)
+                #else
                 .frame(height: 20)
                 .listRowSeparator(.hidden)
                 .padding(.vertical, -8)
+                #endif
                 .accessibilityIdentifier("gopher-info-row")
         case .directory:
             rowButton(systemImage: "folder", title: item.message) {

@@ -13,6 +13,13 @@ GSK_RENDERER_VALUE="${GSK_RENDERER:-cairo}"
 
 cd "$ROOT"
 
+if [[ "$(uname -s)" == Linux ]]; then
+    swift build --product "$PRODUCT"
+    export GSK_RENDERER="$GSK_RENDERER_VALUE"
+    export OMNIUI_ADWAITA_COLOR_SCHEME="$COLOR_SCHEME_VALUE"
+    exec "$ROOT/.build/debug/$PRODUCT" "$@"
+fi
+
 pkill -9 -f "$APP_NAME" >/dev/null 2>&1 || true
 
 xcrun swift build --product "$PRODUCT"

@@ -49,12 +49,14 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
+            #if !os(Linux)
             // Background for CRT mode
             if crtMode {
                 CRTTheme.screenBackground
                     .ignoresSafeArea()
             }
 
+            #endif
             // Main content
             Group {
                 #if os(iOS)
@@ -74,6 +76,13 @@ struct ContentView: View {
                 #endif
             }
 
+            #if os(Linux)
+            .adwaitaStyle("omni-reader")
+            .crtEffect(CRTEffect(crtMode
+                ? "terminal.\(crtPhosphorColor)\(crtScanlines ? ".scanline" : "")\(crtVignette ? ".vignette" : "")"
+                : "identity"))
+            #endif
+            #if !os(Linux)
             // CRT overlay effects
             if crtMode {
                 if crtScanlines {
@@ -87,6 +96,7 @@ struct ContentView: View {
                         .allowsHitTesting(false)
                 }
             }
+            #endif
         }
         .preferredColorScheme(crtMode ? .dark : nil)
         .sheet(isPresented: $showWhatsNew) {
