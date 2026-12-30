@@ -411,6 +411,10 @@ private enum _MultilineTextAlignmentKey: EnvironmentKey {
     static let defaultValue: TextAlignment = .leading
 }
 
+private struct _DefaultMinListRowHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
 private enum _LineLimitKey: EnvironmentKey {
     static let defaultValue: Int? = nil
 }
@@ -677,6 +681,13 @@ public extension EnvironmentValues {
     var multilineTextAlignment: TextAlignment {
         get { self[_MultilineTextAlignmentKey.self] }
         set { self[_MultilineTextAlignmentKey.self] = newValue }
+    }
+
+    /// Accepted for source compatibility. Plain Adwaita list rows already size to their
+    /// content, so the renderer does not read it.
+    var defaultMinListRowHeight: CGFloat {
+        get { self[_DefaultMinListRowHeightKey.self] }
+        set { self[_DefaultMinListRowHeightKey.self] = newValue }
     }
 
     var lineLimit: Int? {

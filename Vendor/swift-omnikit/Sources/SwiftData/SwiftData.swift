@@ -8,7 +8,7 @@
 import OmniUICore
 
 @attached(member, names: arbitrary)
-@attached(extension, conformances: Identifiable, names: arbitrary)
+@attached(extension, conformances: Identifiable, Hashable, names: arbitrary)
 public macro Model() = #externalMacro(module: "SwiftDataMacros", type: "ModelMacro")
 
 public typealias SortOrder = OmniUICore.SortOrder

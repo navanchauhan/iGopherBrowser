@@ -23,10 +23,23 @@ public struct ModelMacro: MemberMacro, ExtensionMacro {
         conformingTo protocols: [TypeSyntax],
         in context: some MacroExpansionContext
     ) throws -> [ExtensionDeclSyntax] {
-        // SwiftData models are typically used with `ForEach(models) { ... }`, which relies on
-        // `Identifiable` conformance. Most model types already declare an `id` property, so
-        // adding this conformance provides a useful "drop-in" behavior for our shim.
-        let ext: DeclSyntax = "extension \(type.trimmed): Identifiable {}"
-        return [ext.cast(ExtensionDeclSyntax.self)]
+        // SwiftData models are `Identifiable` and `Hashable`, so apps pass them to `ForEach`
+        // and arrays of them to `onChange(of:)`. The compiler lists here only the
+        // conformances that the model does not declare itself.
+        let access = declaration.modifiers.contains { ["public", "open"].contains($0.name.text) } ? "public " : ""
+        return protocols.map { proto in
+            let ext: DeclSyntax
+            if proto.trimmedDescription.hasSuffix("Hashable") {
+                ext = """
+                extension \(type.trimmed): Hashable {
+                    \(raw: access)nonisolated static func == (lhs: \(type.trimmed), rhs: \(type.trimmed)) -> Bool { lhs === rhs }
+                    \(raw: access)nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+                }
+                """
+            } else {
+                ext = "extension \(type.trimmed): \(proto.trimmed) {}"
+            }
+            return ext.cast(ExtensionDeclSyntax.self)
+        }
     }
 }

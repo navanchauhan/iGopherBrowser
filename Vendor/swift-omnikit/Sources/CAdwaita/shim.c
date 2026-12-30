@@ -148,8 +148,17 @@ struct OmniAdwApp {
   GtkWidget *app_menu_surface;
   AdwDialog *modal_dialog;
   GtkWidget *modal_accessibility_root;
-  int32_t modal_close_action_id;
   gboolean modal_force_closing;
+  // Keys pressed between presenting a sheet and its field accepting focus.
+  gboolean modal_awaiting_focus;
+  GtkWidget *modal_focus_entry;  // Weak.
+  gboolean modal_focus_selects;
+  gboolean modal_drop_replayed_key;
+  GdkEvent *modal_replayed_key;  // Put back, not yet seen again.
+  GdkEvent *modal_released_key;  // The last one let through.
+  GQueue modal_held_keys;
+  guint modal_focus_source;
+  guint modal_replay_timeout;
   char *title;
   char *header_entry_placeholder;
   char *header_entry_text;
@@ -5310,6 +5319,8 @@ static void on_text_widget_pressed(GtkGestureClick *gesture, int n_press, double
   }
 }
 
+static GtkWidget *find_first_entry_widget(GtkWidget *widget);
+
 static GtkWidget *app_focused_native_text_widget(OmniAdwApp *app) {
   if (!app || !app->window) return NULL;
   GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(app->window));
@@ -5462,14 +5473,102 @@ static gboolean omni_adw_is_modifier_key(guint keyval) {
   }
 }
 
+// A sheet's field cannot take input until the dialog is mapped, and GTK drops keys sent
+// to an unmapped focus widget. Hold every key from presentation until the field has
+// focus, then put them back one at a time so that they stay in order with later input.
+static void omni_modal_drop_held_keys(OmniAdwApp *app) {
+  if (!app) return;
+  app->modal_awaiting_focus = FALSE;
+  g_clear_weak_pointer(&app->modal_focus_entry);
+  if (app->modal_focus_source) g_source_remove(app->modal_focus_source);
+  app->modal_focus_source = 0;
+  GdkEvent *event;
+  while ((event = g_queue_pop_head(&app->modal_held_keys))) gdk_event_unref(event);
+  // GDK still has this one queued. Swallow it on arrival instead of typing into the window.
+  if (app->modal_replayed_key) app->modal_drop_replayed_key = TRUE;
+}
+
+static gboolean omni_modal_replay_timed_out(gpointer data) {
+  OmniAdwApp *app = (OmniAdwApp *)data;
+  app->modal_replay_timeout = 0;
+  omni_modal_drop_held_keys(app);
+  g_clear_pointer(&app->modal_replayed_key, gdk_event_unref);
+  app->modal_drop_replayed_key = FALSE;
+  return G_SOURCE_REMOVE;
+}
+
+static void omni_modal_replay_next_key(OmniAdwApp *app) {
+  if (app->modal_replay_timeout) g_source_remove(app->modal_replay_timeout);
+  app->modal_replay_timeout = 0;
+  app->modal_replayed_key = g_queue_pop_head(&app->modal_held_keys);
+  if (!app->modal_replayed_key) return;
+  G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+  gdk_display_put_event(gdk_event_get_display(app->modal_replayed_key), app->modal_replayed_key);
+  G_GNUC_END_IGNORE_DEPRECATIONS
+  // If GDK never delivers it, do not hold the keyboard forever.
+  app->modal_replay_timeout = g_timeout_add_full(
+    G_PRIORITY_LOW, 1000, omni_modal_replay_timed_out, app, NULL
+  );
+}
+
+// Returns TRUE when the key must not be handled now.
+static gboolean omni_modal_hold_key(OmniAdwApp *app, GtkEventControllerKey *controller) {
+  GdkEvent *event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));
+  if (!event) return FALSE;
+  // The window and the field each have a controller, so one event can come through twice.
+  if (event == app->modal_released_key) return FALSE;
+  if (event == app->modal_replayed_key) {
+    gboolean drop = app->modal_drop_replayed_key;
+    app->modal_drop_replayed_key = FALSE;
+    g_clear_pointer(&app->modal_released_key, gdk_event_unref);
+    app->modal_released_key = g_steal_pointer(&app->modal_replayed_key);
+    omni_modal_replay_next_key(app);
+    return drop;
+  }
+  if (!app->modal_awaiting_focus && (!app->modal_replayed_key || app->modal_drop_replayed_key)) return FALSE;
+  g_queue_push_tail(&app->modal_held_keys, gdk_event_ref(event));
+  return TRUE;
+}
+
+static gboolean omni_modal_focus_ready(gpointer data) {
+  OmniAdwApp *app = (OmniAdwApp *)data;
+  app->modal_focus_source = 0;
+  if (!app->modal_awaiting_focus) return G_SOURCE_REMOVE;
+  GtkWidget *entry = app->modal_focus_entry;
+  if (entry && !gtk_widget_get_mapped(entry)) return G_SOURCE_REMOVE;  // Its map handler runs this again.
+  app->modal_awaiting_focus = FALSE;
+  g_clear_weak_pointer(&app->modal_focus_entry);
+  // On first presentation, select a suggested value so that the first key replaces it.
+  if (entry && app->modal_focus_selects) gtk_widget_grab_focus(entry);
+  else if (entry) gtk_entry_grab_focus_without_selecting(GTK_ENTRY(entry));
+  if (!app->modal_replayed_key) omni_modal_replay_next_key(app);
+  return G_SOURCE_REMOVE;
+}
+
+static void on_modal_entry_mapped(GtkWidget *entry, gpointer data) {
+  OmniAdwApp *app = (OmniAdwApp *)data;
+  if (!app->modal_awaiting_focus || app->modal_focus_source || app->modal_focus_entry != entry) return;
+  app->modal_focus_source = g_idle_add_full(G_PRIORITY_HIGH_IDLE, omni_modal_focus_ready, app, NULL);
+}
+
+static void omni_modal_await_entry(OmniAdwApp *app, GtkWidget *entry, gboolean selects) {
+  app->modal_awaiting_focus = TRUE;
+  g_set_weak_pointer(&app->modal_focus_entry, entry);
+  app->modal_focus_selects = selects;
+  g_signal_connect(entry, "map", G_CALLBACK(on_modal_entry_mapped), app);
+  if (gtk_widget_get_mapped(entry)) on_modal_entry_mapped(entry, app);
+}
+
 static gboolean on_key_pressed(GtkEventControllerKey *controller, guint keyval, guint keycode, GdkModifierType state, gpointer data) {
   OmniAdwApp *app = (OmniAdwApp *)data;
   if (!app || !app->key_callback) return FALSE;
   (void)keycode;
 
   if (keyval == GDK_KEY_Escape && app->modal_dialog && adw_dialog_get_can_close(app->modal_dialog)) {
+    omni_modal_drop_held_keys(app);
     return adw_dialog_close(app->modal_dialog);
   }
+  if (omni_modal_hold_key(app, controller)) return TRUE;
 
   if (!omni_adw_is_modifier_key(keyval) &&
       (state & (GDK_META_MASK | GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK)) == 0) {
@@ -7038,6 +7137,10 @@ void omni_adw_app_free(OmniAdwApp *app) {
   if (app->pending_ui_flush_source != 0) g_source_remove(app->pending_ui_flush_source);
   if (app->macos_accessibility_sync_source != 0) g_source_remove(app->macos_accessibility_sync_source);
   if (app->modal_dismiss_source != 0) g_source_remove(app->modal_dismiss_source);
+  omni_modal_drop_held_keys(app);
+  if (app->modal_replay_timeout) g_source_remove(app->modal_replay_timeout);
+  g_clear_pointer(&app->modal_released_key, gdk_event_unref);
+  g_clear_pointer(&app->modal_replayed_key, gdk_event_unref);
   if (app->modal_dialog) adw_dialog_force_close(app->modal_dialog);
   if (app->settings_window) gtk_window_destroy(GTK_WINDOW(app->settings_window));
   if (app->app_menu_button) g_object_unref(app->app_menu_button);
@@ -7319,6 +7422,37 @@ void omni_adw_app_set_root(OmniAdwApp *app, OmniAdwNode *root) {
   omni_adw_app_set_root_focused(app, root, 0);
 }
 
+static void omni_copy_entry_cursor(GtkWidget *old, GtkWidget *next);
+
+// Find the rebuilt copy of a field. Its action ID can change, for example when typing
+// enables the Save button in front of it.
+static GtkWidget *omni_find_rebuilt_entry(GtkWidget *tree, GtkWidget *old) {
+  if (!tree) return NULL;
+  if (GTK_IS_ENTRY(tree)) {
+    const char *leaf = g_object_get_data(G_OBJECT(old), "omni-leaf-name");
+    gboolean same = leaf && !g_strcmp0(leaf, g_object_get_data(G_OBJECT(tree), "omni-leaf-name")) &&
+      !g_strcmp0(gtk_entry_get_placeholder_text(GTK_ENTRY(old)), gtk_entry_get_placeholder_text(GTK_ENTRY(tree))) &&
+      gtk_entry_get_visibility(GTK_ENTRY(old)) == gtk_entry_get_visibility(GTK_ENTRY(tree));
+    return same ? tree : NULL;
+  }
+  for (GtkWidget *child = gtk_widget_get_first_child(tree); child; child = gtk_widget_get_next_sibling(child)) {
+    GtkWidget *found = omni_find_rebuilt_entry(child, old);
+    if (found) return found;
+  }
+  return NULL;
+}
+
+// Call before removing the focused field. GTK keeps a removed focus widget alive until
+// something else takes focus, and libadwaita then clears that new focus as the old one goes.
+static void omni_modal_release_focus(OmniAdwApp *app) {
+  if (app->window) gtk_window_set_focus(GTK_WINDOW(app->window), NULL);
+}
+
+static gboolean omni_modal_has_focus(OmniAdwApp *app) {
+  GtkWidget *focus = app && app->window && app->modal_dialog ? gtk_window_get_focus(GTK_WINDOW(app->window)) : NULL;
+  return focus && widget_is_descendant_of(focus, GTK_WIDGET(app->modal_dialog));
+}
+
 // A full snapshot can land between two keystrokes, before the debounce
 // fires. Transfer the pending edit only to the same logical entry.
 static void omni_transfer_entry_edit(GtkWidget *old, GtkWidget *next) {
@@ -7338,6 +7472,10 @@ static void omni_transfer_entry_edit(GtkWidget *old, GtkWidget *next) {
     omni_entry_schedule_text_commit(next);
   }
   if (strcmp(text, gtk_editable_get_text(GTK_EDITABLE(next))) != 0) return;
+  omni_copy_entry_cursor(old, next);
+}
+
+static void omni_copy_entry_cursor(GtkWidget *old, GtkWidget *next) {
   int start, end, cursor = gtk_editable_get_position(GTK_EDITABLE(old));
   if (gtk_editable_get_selection_bounds(GTK_EDITABLE(old), &start, &end)) {
     gtk_editable_select_region(GTK_EDITABLE(next), cursor == start ? end : start, cursor);
@@ -7359,7 +7497,7 @@ void omni_adw_app_set_root_focused(OmniAdwApp *app, OmniAdwNode *root, int32_t f
   wire_actions_scoped(app->content, app, TRUE);
   sync_sidebar_toggle(app);
   if (app->window) {
-    gtk_window_set_focus(GTK_WINDOW(app->window), NULL);
+    if (!omni_modal_has_focus(app)) gtk_window_set_focus(GTK_WINDOW(app->window), NULL);
     if (app->body_slot) {
       GtkWidget *old_child = gtk_widget_get_first_child(app->body_slot);
       while (old_child) {
@@ -7452,7 +7590,6 @@ static void on_alert_response(AdwAlertDialog *dialog, const char *response, gpoi
   if (app && app->modal_dialog == ADW_DIALOG(dialog)) {
     app->modal_dialog = NULL;
     app->modal_accessibility_root = NULL;
-    app->modal_close_action_id = 0;
     app->modal_force_closing = FALSE;
 #if defined(__APPLE__)
     omni_macos_web_view_set_modal_occlusion(FALSE);
@@ -7483,6 +7620,17 @@ static int modal_cancel_action_id(OmniModalSummary *summary) {
     }
   }
   return 0;
+}
+
+// Action IDs are renumbered whenever the interface is rebuilt, in full or in part. Read
+// the ID from the button on screen; a stored one can come to mean another control.
+static int omni_modal_current_close_action_id(OmniAdwApp *app) {
+  if (!app || !app->modal_accessibility_root) return 0;
+  OmniModalSummary *summary = modal_summary_new(app->modal_accessibility_root);
+  int action_id = modal_close_action_id(summary);
+  if (action_id <= 0) action_id = modal_cancel_action_id(summary);
+  free_modal_summary(summary);
+  return action_id;
 }
 
 static GtkWidget *find_first_entry_widget(GtkWidget *widget) {
@@ -7521,12 +7669,12 @@ static void on_sheet_closed(AdwDialog *dialog, gpointer data) {
   OmniAdwApp *app = (OmniAdwApp *)data;
   if (!app) return;
   if (app->modal_dialog != dialog) return;
-  int action_id = app->modal_close_action_id;
+  int action_id = omni_modal_current_close_action_id(app);
+  omni_modal_drop_held_keys(app);
   gboolean force_closing = app->modal_force_closing;
   if (app->body_slot) gtk_widget_remove_css_class(app->body_slot, "omni-sheet-backdrop");
   app->modal_dialog = NULL;
   app->modal_accessibility_root = NULL;
-  app->modal_close_action_id = 0;
   app->modal_force_closing = FALSE;
 #if defined(__APPLE__)
   omni_macos_web_view_set_modal_occlusion(FALSE);
@@ -7539,7 +7687,7 @@ static void on_sheet_closed(AdwDialog *dialog, gpointer data) {
 
 static void on_sheet_close_attempt(AdwDialog *dialog, gpointer data) {
   OmniAdwApp *app = (OmniAdwApp *)data;
-  if (!app || app->modal_close_action_id <= 0) return;
+  if (omni_modal_current_close_action_id(app) <= 0) return;
   adw_dialog_close(dialog);
 }
 
@@ -7566,28 +7714,47 @@ static GtkWidget *omni_sheet_surface_new(gboolean fills_height) {
   return surface;
 }
 
-static gboolean omni_focus_widget_idle(gpointer data) {
-  GtkWidget *widget = GTK_WIDGET(data);
-  if (widget && GTK_IS_WIDGET(widget)) {
-    gtk_widget_grab_focus(widget);
+static void omni_alert_dialog_set_summary(AdwAlertDialog *dialog, OmniModalSummary *summary, const char *title) {
+  OmniModalSummary *previous = (OmniModalSummary *)g_object_get_data(G_OBJECT(dialog), "omni-modal-summary");
+  char response_id[16];
+  for (guint i = 0; previous && i < previous->button_labels->len; i++) {
+    snprintf(response_id, sizeof(response_id), "r%u", i);
+    adw_alert_dialog_remove_response(dialog, response_id);
   }
-  g_object_unref(widget);
-  return G_SOURCE_REMOVE;
-}
-
-static void omni_schedule_focus_widget(GtkWidget *widget) {
-  if (!widget || !GTK_IS_WIDGET(widget)) return;
-  g_idle_add(omni_focus_widget_idle, g_object_ref(widget));
+  const char *heading = summary->labels->len > 0 ? (const char *)g_ptr_array_index(summary->labels, 0) : (title && title[0] ? title : "Presentation");
+  const char *body = summary->labels->len > 1 ? (const char *)g_ptr_array_index(summary->labels, 1) : NULL;
+  adw_alert_dialog_set_heading(dialog, heading);
+  adw_alert_dialog_set_body(dialog, body ? body : "");
+  omni_accessible_label(GTK_WIDGET(dialog), heading);
+  if (body && body[0]) omni_accessible_description(GTK_WIDGET(dialog), body);
+  for (guint i = 0; i < summary->button_labels->len; i++) {
+    snprintf(response_id, sizeof(response_id), "r%u", i);
+    adw_alert_dialog_add_response(dialog, response_id, (const char *)g_ptr_array_index(summary->button_labels, i));
+  }
+  if (summary->button_labels->len > 0) {
+    adw_alert_dialog_set_default_response(dialog, "r0");
+    adw_alert_dialog_set_close_response(dialog, "r0");
+  }
+  g_object_set_data_full(G_OBJECT(dialog), "omni-modal-summary", summary, (GDestroyNotify)free_modal_summary);
 }
 
 static gboolean update_presented_sheet_dialog(OmniAdwApp *app, OmniAdwNode *modal) {
   if (!app || !app->modal_dialog || !modal || !modal->widget) return FALSE;
-  // Rebuilding the sheet renumbers its actions. A close ID from an earlier build
-  // can now belong to another control, such as a list row.
-  OmniModalSummary *summary = modal_summary_new(modal->widget);
-  int close_action_id = modal_close_action_id(summary);
-  app->modal_close_action_id = close_action_id > 0 ? close_action_id : modal_cancel_action_id(summary);
-  free_modal_summary(summary);
+  if (ADW_IS_ALERT_DIALOG(app->modal_dialog)) {
+    // Its buttons are responses that carry the action IDs of the build they came from.
+    OmniModalSummary *summary = modal_summary_new(modal->widget);
+    if (summary) omni_alert_dialog_set_summary(ADW_ALERT_DIALOG(app->modal_dialog), summary, NULL);
+  }
+  GtkWidget *edited = app_focused_native_text_widget(app);
+  GtkWidget *rebuilt = NULL;
+  if (GTK_IS_ENTRY(edited) && app->modal_accessibility_root &&
+      widget_is_descendant_of(edited, app->modal_accessibility_root)) {
+    rebuilt = omni_find_rebuilt_entry(modal->widget, edited);
+  }
+  if (rebuilt) {
+    omni_copy_entry_cursor(edited, rebuilt);
+    omni_modal_release_focus(app);
+  }
   wire_actions(modal->widget, app);
   gboolean fills_height = widget_contains_scrolled_window(modal->widget);
   if (fills_height && !ADW_IS_ALERT_DIALOG(app->modal_dialog)) {
@@ -7603,12 +7770,18 @@ static gboolean update_presented_sheet_dialog(OmniAdwApp *app, OmniAdwNode *moda
   }
   g_object_set_data(G_OBJECT(app->modal_dialog), "omni-sheet-content-widget", surface);
   app->modal_accessibility_root = surface;
+  if (app->modal_awaiting_focus) {
+    GtkWidget *entry = find_first_entry_widget(surface);
+    if (entry) omni_modal_await_entry(app, entry, app->modal_focus_selects);
+    else omni_modal_drop_held_keys(app);
+  } else if (rebuilt) {
+    omni_modal_await_entry(app, rebuilt, FALSE);
+  }
   omni_macos_accessibility_schedule_after_map(app);
   return TRUE;
 }
 
-static void present_sheet_dialog(OmniAdwApp *app, OmniAdwNode *modal, OmniModalSummary *summary, int close_action_id) {
-  int effective_close_action_id = close_action_id > 0 ? close_action_id : modal_cancel_action_id(summary);
+static void present_sheet_dialog(OmniAdwApp *app, OmniAdwNode *modal) {
   AdwDialog *dialog = adw_dialog_new();
   adw_dialog_set_title(dialog, "Sheet");
   adw_dialog_set_can_close(dialog, TRUE);
@@ -7618,7 +7791,6 @@ static void present_sheet_dialog(OmniAdwApp *app, OmniAdwNode *modal, OmniModalS
   omni_accessible_description(GTK_WIDGET(dialog), "Modal sheet");
   gtk_accessible_update_property(GTK_ACCESSIBLE(dialog), GTK_ACCESSIBLE_PROPERTY_MODAL, TRUE, -1);
   app->modal_dialog = dialog;
-  app->modal_close_action_id = effective_close_action_id;
   app->modal_force_closing = FALSE;
 #if defined(__APPLE__)
   omni_macos_web_view_set_modal_occlusion(TRUE);
@@ -7633,11 +7805,6 @@ static void present_sheet_dialog(OmniAdwApp *app, OmniAdwNode *modal, OmniModalS
   gtk_box_append(GTK_BOX(surface), modal->widget);
   modal->widget = NULL;
   GtkWidget *sheet_entry = find_first_entry_widget(surface);
-  if (sheet_entry && GTK_IS_WIDGET(sheet_entry)) {
-    g_object_ref(sheet_entry);
-  } else {
-    sheet_entry = NULL;
-  }
   adw_dialog_set_child(dialog, surface);
   g_object_set_data(G_OBJECT(dialog), "omni-sheet-content-widget", surface);
   app->modal_accessibility_root = surface;
@@ -7648,6 +7815,8 @@ static void present_sheet_dialog(OmniAdwApp *app, OmniAdwNode *modal, OmniModalS
     if (app->body_slot && !adw_style_manager_get_high_contrast(adw_style_manager_get_default())) {
       gtk_widget_add_css_class(app->body_slot, "omni-sheet-backdrop");
     }
+    // Connect first: presenting can map the field immediately.
+    if (sheet_entry) omni_modal_await_entry(app, sheet_entry, TRUE);
     adw_dialog_present(dialog, app->window);
     if (sheet_entry) {
       int action_id = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(sheet_entry), "omni-action-id"));
@@ -7656,12 +7825,9 @@ static void present_sheet_dialog(OmniAdwApp *app, OmniAdwNode *modal, OmniModalS
         if (app->focus_callback) app->focus_callback(action_id, app->context);
       }
       adw_dialog_set_focus(dialog, sheet_entry);
-      omni_schedule_focus_widget(sheet_entry);
-      g_object_unref(sheet_entry);
     }
     omni_macos_accessibility_schedule_after_map(app);
   }
-  free_modal_summary(summary);
 }
 
 void omni_adw_app_present_modal(OmniAdwApp *app, OmniAdwNode *modal, const char *title) {
@@ -7676,32 +7842,16 @@ void omni_adw_app_present_modal(OmniAdwApp *app, OmniAdwNode *modal, const char 
   }
   omni_adw_app_dismiss_modal(app);
   OmniModalSummary *summary = modal_summary_new(modal->widget);
-  int close_action_id = modal_close_action_id(summary);
-  if (close_action_id > 0 || find_first_entry_widget(modal->widget)) {
-    present_sheet_dialog(app, modal, summary, close_action_id);
+  if (modal_close_action_id(summary) > 0 || find_first_entry_widget(modal->widget)) {
+    free_modal_summary(summary);
+    present_sheet_dialog(app, modal);
     omni_adw_node_free(modal);
     return;
   }
-  const char *heading = summary && summary->labels->len > 0 ? (const char *)g_ptr_array_index(summary->labels, 0) : (title && title[0] ? title : "Presentation");
-  const char *body = summary && summary->labels->len > 1 ? (const char *)g_ptr_array_index(summary->labels, 1) : NULL;
-  AdwDialog *base_dialog = adw_alert_dialog_new(heading, body);
+  AdwDialog *base_dialog = adw_alert_dialog_new(NULL, NULL);
   AdwAlertDialog *dialog = ADW_ALERT_DIALOG(base_dialog);
-  omni_accessible_label(GTK_WIDGET(base_dialog), heading);
-  if (body && body[0]) omni_accessible_description(GTK_WIDGET(base_dialog), body);
   gtk_accessible_update_property(GTK_ACCESSIBLE(base_dialog), GTK_ACCESSIBLE_PROPERTY_MODAL, TRUE, -1);
-  if (summary) {
-    for (guint i = 0; i < summary->button_labels->len; i++) {
-      char response_id[16];
-      snprintf(response_id, sizeof(response_id), "r%u", i);
-      const char *label = (const char *)g_ptr_array_index(summary->button_labels, i);
-      adw_alert_dialog_add_response(dialog, response_id, label);
-    }
-    if (summary->button_labels->len > 0) {
-      adw_alert_dialog_set_default_response(dialog, "r0");
-      adw_alert_dialog_set_close_response(dialog, "r0");
-    }
-    g_object_set_data_full(G_OBJECT(dialog), "omni-modal-summary", summary, (GDestroyNotify)free_modal_summary);
-  }
+  if (summary) omni_alert_dialog_set_summary(dialog, summary, title);
   g_signal_connect(dialog, "response", G_CALLBACK(on_alert_response), app);
   app->modal_dialog = base_dialog;
 #if defined(__APPLE__)
@@ -7721,6 +7871,7 @@ static void omni_adw_app_dismiss_modal_now(OmniAdwApp *app) {
     omni_entry_cancel_pending_text_commit(modal_text);
   }
   omni_macos_accessibility_cancel_pending(app);
+  omni_modal_drop_held_keys(app);
   app->modal_accessibility_root = NULL;
   app->modal_force_closing = TRUE;
   if (app->body_slot) gtk_widget_remove_css_class(app->body_slot, "omni-sheet-backdrop");
@@ -8199,8 +8350,16 @@ int32_t omni_adw_app_replace_node(OmniAdwApp *app, const char *semantic_id, Omni
   if (!target) return 0;
 
   GtkWidget *replacement_widget = replacement->widget;
-  omni_transfer_entry_edit(app_focused_native_text_widget(app),
-                           find_widget_for_action(replacement_widget, focused_action_id));
+  GtkWidget *edited = app_focused_native_text_widget(app);
+  GtkWidget *sheet_entry = NULL;
+  if (GTK_IS_ENTRY(edited) && app->modal_accessibility_root &&
+      widget_is_descendant_of(edited, app->modal_accessibility_root) && widget_is_descendant_of(edited, target)) {
+    sheet_entry = omni_find_rebuilt_entry(replacement_widget, edited);
+  }
+  if (sheet_entry) {
+    omni_copy_entry_cursor(edited, sheet_entry);
+    omni_modal_release_focus(app);
+  } else omni_transfer_entry_edit(edited, find_widget_for_action(replacement_widget, focused_action_id));
   replacement->widget = NULL;
   omni_adw_node_free(replacement);
   app->focused_action_id = focused_action_id;
@@ -8215,7 +8374,7 @@ int32_t omni_adw_app_replace_node(OmniAdwApp *app, const char *semantic_id, Omni
     app->content = replacement_widget;
     omni_widget_expand(app->content, TRUE);
     if (app->window) {
-      gtk_window_set_focus(GTK_WINDOW(app->window), NULL);
+      if (!omni_modal_has_focus(app)) gtk_window_set_focus(GTK_WINDOW(app->window), NULL);
       if (app->body_slot) {
         GtkWidget *old_child = gtk_widget_get_first_child(app->body_slot);
         while (old_child) {
@@ -8270,7 +8429,7 @@ int32_t omni_adw_app_replace_node(OmniAdwApp *app, const char *semantic_id, Omni
   GtkWidget *focused = (focused_action_id > 0 && app->widgets_by_action_id && target_in_main)
     ? GTK_WIDGET(g_hash_table_lookup(app->widgets_by_action_id, GINT_TO_POINTER(focused_action_id)))
     : find_widget_for_action(target_in_main ? app->content : replacement_widget, focused_action_id);
-  omni_grab_focus_if_ready(focused);
+  omni_grab_focus_if_ready(sheet_entry ? sheet_entry : focused);
   omni_queue_widget_and_ancestors_redraw(replacement_widget);
   omni_macos_accessibility_schedule(app);
   return 1;
