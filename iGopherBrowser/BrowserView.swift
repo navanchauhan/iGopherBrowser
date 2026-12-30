@@ -311,7 +311,7 @@ struct BrowserView: View {
                         self.showSearchInput = false
                     }.onAppear {
                         TelemetryDeck.signal(
-                            "applicationSearchError", parameters: ["gopherURL": "\(session.urlText)"]
+                            "applicationSearchError", parameters: ["gopherURL": reportedAddress]
                         )
                     }
                 }
@@ -424,7 +424,7 @@ struct BrowserView: View {
         }
         completeFirstRunExperience()
         TelemetryDeck.signal(
-            "applicationClickedHome", parameters: ["gopherURL": "\(session.urlText)"])
+            "applicationClickedHome", parameters: ["gopherURL": reportedAddress])
         open(GopherLocation(homeURL.absoluteString))
     }
 
@@ -559,7 +559,7 @@ struct BrowserView: View {
                 onHomeTooltipAutoDismiss: { dismissHomeTooltip() },
                 onGo: {
                     TelemetryDeck.signal(
-                        "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
+                        "applicationClickedGo", parameters: ["gopherURL": reportedAddress])
                     hideKeyboard()
                     performGopherRequest()
                 }
@@ -581,7 +581,7 @@ struct BrowserView: View {
                 showPreferences: $showPreferences,
                 onGo: {
                     TelemetryDeck.signal(
-                        "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
+                        "applicationClickedGo", parameters: ["gopherURL": reportedAddress])
                     performGopherRequest()
                 },
                 onHome: { handleHomeTap() },
@@ -610,7 +610,7 @@ struct BrowserView: View {
                 pageMenu: AnyView(pageMenu),
                 onGo: {
                     TelemetryDeck.signal(
-                        "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
+                        "applicationClickedGo", parameters: ["gopherURL": reportedAddress])
                     performGopherRequest()
                 },
                 onHome: {
@@ -883,6 +883,11 @@ struct BrowserView: View {
         }
     }
 
+    /// What telemetry may see of the address field, which can also hold search words.
+    private var reportedAddress: String {
+        GopherLocation.typed(session.urlText).withoutSearchWords.displayString
+    }
+
     private func performGopherRequest(
         host: String = "", port: Int = -1, selector: String = "", type: Character = "1",
         clearForward: Bool = true
@@ -922,7 +927,7 @@ struct BrowserView: View {
             if let errorMessage = session.errorMessage {
                 TelemetryDeck.signal(
                     "applicationRequestError",
-                    parameters: ["gopherURL": "\(session.urlText)", "errorMessage": errorMessage])
+                    parameters: ["gopherURL": reportedAddress, "errorMessage": errorMessage])
             } else if succeeded {
                 saveCurrentLocationToHistory()
                 #if !os(Linux)

@@ -34,7 +34,7 @@ let package = Package(
     ],
     dependencies: [
         omniKit,
-        .package(url: "https://github.com/navanchauhan/swift-gopher.git", revision: "de97d51b2ce4fb32977c0286b59c84c18356cddd"),
+        .package(url: "https://github.com/navanchauhan/swift-gopher.git", from: "3.1.2"),
         .package(url: "https://github.com/apple/swift-nio.git", "2.69.0"..<"2.84.0"),
         .package(url: "https://github.com/apple/swift-collections.git", "1.0.0"..<"1.3.0"),
     ],
@@ -69,6 +69,7 @@ let package = Package(
                 "Info.plist",
                 "iGopherBrowser.entitlements",
                 "Preview Content",
+                "PrivacyInfo.xcprivacy",
             ],
             swiftSettings: adwaitaSwiftSettings
         ),

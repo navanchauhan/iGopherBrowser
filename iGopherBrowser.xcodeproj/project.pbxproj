@@ -11,6 +11,7 @@
 		2BAC236C122BB7A79E46C342 /* GopherFixtureServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94530C5C52394AA25F5D3C /* GopherFixtureServer.swift */; };
 		3E1BCC562B297E9B00A4CB69 /* iGopherBrowserApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E1BCC552B297E9B00A4CB69 /* iGopherBrowserApp.swift */; };
 		3E1BCC582B297E9B00A4CB69 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E1BCC572B297E9B00A4CB69 /* ContentView.swift */; };
+		EE34A1E0F0000000000000A1 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = EE34A1E0F0000000000000A2 /* PrivacyInfo.xcprivacy */; };
 		3E1BCC5C2B297E9C00A4CB69 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3E1BCC5B2B297E9C00A4CB69 /* Assets.xcassets */; };
 		3E1BCC602B297E9C00A4CB69 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3E1BCC5F2B297E9C00A4CB69 /* Preview Assets.xcassets */; };
 		3E1BCC862B299E9F00A4CB69 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E1BCC852B299E9F00A4CB69 /* SidebarView.swift */; };
@@ -90,6 +91,7 @@
 		3E1BCC522B297E9B00A4CB69 /* iGopherBrowser.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iGopherBrowser.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3E1BCC552B297E9B00A4CB69 /* iGopherBrowserApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iGopherBrowserApp.swift; sourceTree = "<group>"; };
 		3E1BCC572B297E9B00A4CB69 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		EE34A1E0F0000000000000A2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		3E1BCC5B2B297E9C00A4CB69 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		3E1BCC5D2B297E9C00A4CB69 /* iGopherBrowser.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = iGopherBrowser.entitlements; sourceTree = "<group>"; };
 		3E1BCC5F2B297E9C00A4CB69 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
@@ -198,6 +200,7 @@
 				3E1BCC552B297E9B00A4CB69 /* iGopherBrowserApp.swift */,
 				3E1BCC572B297E9B00A4CB69 /* ContentView.swift */,
 				3E1BCC5B2B297E9C00A4CB69 /* Assets.xcassets */,
+				EE34A1E0F0000000000000A2 /* PrivacyInfo.xcprivacy */,
 				3E1BCC5D2B297E9C00A4CB69 /* iGopherBrowser.entitlements */,
 				3E1BCC612B297E9C00A4CB69 /* Info.plist */,
 				3E1BCC5E2B297E9C00A4CB69 /* Preview Content */,
@@ -396,6 +399,7 @@
 			files = (
 				3E1BCC602B297E9C00A4CB69 /* Preview Assets.xcassets in Resources */,
 				3E1BCC5C2B297E9C00A4CB69 /* Assets.xcassets in Resources */,
+				EE34A1E0F0000000000000A1 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -860,8 +864,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/navanchauhan/swift-gopher.git";
 			requirement = {
-				kind = revision;
-				revision = de97d51b2ce4fb32977c0286b59c84c18356cddd;
+				kind = upToNextMajorVersion;
+				minimumVersion = 3.1.2;
 			};
 		};
 		3ECFE7412B4493F300AEBAE0 /* XCRemoteSwiftPackageReference "SwiftSDK" */ = {

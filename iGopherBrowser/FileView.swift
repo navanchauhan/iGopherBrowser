@@ -264,7 +264,7 @@ struct FileView: View {
             loadedFile = file
             if file.fileURL.pathExtension == "bin" {
                 TelemetryDeck.signal("applicationUnableToDetectFiletype",
-                                     parameters: ["gopherURL": "\(item.host):\(item.port)\(item.selector)"])
+                                     parameters: ["gopherURL": item.location.withoutSearchWords.displayString])
             }
             #if os(Linux)
             if ["png", "gif", "jpeg", "bmp"].contains(file.fileURL.pathExtension),

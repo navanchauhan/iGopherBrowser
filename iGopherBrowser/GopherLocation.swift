@@ -41,6 +41,11 @@ struct GopherLocation: Hashable, Identifiable, Sendable {
         return candidates.first { GopherLocation($0) == self } ?? "gopher://\(server)/\(type)\(path)"
     }
 
+    /// The address without any search words, which nobody else should see.
+    var withoutSearchWords: GopherLocation {
+        GopherLocation(host: host, port: port, selector: String(selector.prefix { $0 != "\t" }), type: type)
+    }
+
     /// The address in the RFC 4266 form other clients expect.
     var gopherURL: URL {
         let path = selector.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
