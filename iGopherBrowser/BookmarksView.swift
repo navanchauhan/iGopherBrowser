@@ -256,6 +256,7 @@ struct BookmarksHistoryView: View {
         for item in historyItems {
             modelContext.delete(item)
         }
+        PageStore.shared.removeVisited()
     }
 }
 

@@ -85,6 +85,14 @@ final class PageStore: GopherResponseCaching {
         kept.removeAll { $0.id == location.storageKey }
     }
 
+    /// Forgets every visited page. Pages people chose to keep stay.
+    func removeVisited() {
+        let files = FileManager.default
+        for file in (try? files.contentsOfDirectory(at: visitedFolder, includingPropertiesForKeys: nil)) ?? [] {
+            try? files.removeItem(at: file)
+        }
+    }
+
     /// Remembers what a server just sent, and brings a kept copy up to date.
     func record(_ data: Data, for location: GopherLocation, title: String) {
         if let old = kept.first(where: { $0.id == location.storageKey }) {

@@ -59,6 +59,20 @@ struct PageStoreTests {
         #expect(store.copy(of: file) == nil)
     }
 
+    @Test("Clearing visited pages leaves the ones people keep")
+    func clearingVisits() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let kept = GopherLocation(host: "example.com", selector: "/a.txt", type: "0")
+        let store = PageStore(folder: folder)
+        store.record(Data("visited".utf8), for: page, title: "Visited")
+        try store.keep(Data("kept".utf8), for: kept, title: "Kept")
+        store.removeVisited()
+        #expect(store.copy(of: page) == nil)
+        #expect(store.copy(of: kept)?.data == Data("kept".utf8))
+        store.record(Data("again".utf8), for: page, title: "Visited")
+        #expect(store.copy(of: page)?.data == Data("again".utf8))
+    }
+
     @Test("The same path as a menu and as a file are different copies, but / is the front page")
     func identity() {
         defer { try? FileManager.default.removeItem(at: folder) }

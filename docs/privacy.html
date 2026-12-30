@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>iGopherBrowser Privacy Policy</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="What iGopherBrowser stores on your device, what it sends, and how to turn telemetry off.">
+    <link rel="stylesheet" href="https://unpkg.com/@sakun/system.css" />
+    <script defer data-domain="web.navan.dev" src="https://plausible.io/js/script.js"></script>
+    <style>
+        .window { max-width: 46rem; margin: 1rem auto; }
+        .window-pane { height: auto; padding: 0 1.25rem 1.25rem; line-height: 1.5; }
+        .window-pane h2 { margin: 1.75rem 0 0.5rem; font-size: 1.5rem; }
+        .window-pane li { margin-bottom: 0.4rem; }
+        .window-pane, .window-pane a { overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+<div class="window">
+  <div class="title-bar">
+    <h1 class="title">Privacy Policy</h1>
+  </div>
+  <div class="separator"></div>
+  <div class="window-pane">
+    <p>This policy covers the iGopherBrowser app on iPhone, iPad, Mac, Apple Vision Pro and Linux. Last updated December 30, 2026.</p>
+
+    <p><strong>In short:</strong> there are no accounts and no ads, and I never sell your data. Your bookmarks, history and saved pages stay on your device. The App Store versions send usage telemetry, which includes some of the Gopher addresses you open, and you can turn it off in Settings.</p>
+
+    <h2>What stays on your device</h2>
+    <p>The app keeps these on your device and does not send them to me:</p>
+    <ul>
+        <li>Bookmarks, browsing history and open tabs</li>
+        <li>Pages you keep for offline reading, and copies of pages you visited recently</li>
+        <li>The pages you follow, and which posts you have read</li>
+        <li>Your settings</li>
+    </ul>
+    <p>If you back up your device, for example with iCloud Backup, the backup can include this data.</p>
+
+    <h2>Telemetry</h2>
+    <p>The App Store versions use <a href="https://telemetrydeck.com/privacy/">TelemetryDeck</a>, an analytics service run by TelemetryDeck GmbH in Germany and hosted in the EU. I use it to see which features are used and what goes wrong. The app sends:</p>
+    <ul>
+        <li><strong>When you open the app</strong>, and how often and for how long you use it.</li>
+        <li><strong>Some Gopher addresses.</strong> The address is sent when you enter one and press Go, when you use the Home button, when a page fails to load (with the error message), and when a file's type can't be recognized. Search words are removed first. Links you follow from a page are not reported unless they fail.</li>
+        <li><strong>The name of a file</strong> when you save one on a Mac. The file itself is not sent.</li>
+        <li><strong>Device and app details</strong>, such as the model, system version, screen size, language, region, time zone, accessibility and appearance settings, and app version.</li>
+        <li><strong>A scrambled identifier</strong> for your device or installation, so that several visits count as one user. It is hashed before it leaves your device. It is not your name, email address or Apple Account.</li>
+    </ul>
+    <p>I don't use this data to find out who you are, to show ads, or to track you across other apps and websites. TelemetryDeck says it does not store IP addresses for app telemetry.</p>
+    <p>The Linux version sends no telemetry.</p>
+
+    <h2>Turning telemetry off</h2>
+    <p>Open Settings in the app and turn on <strong>Opt out of anonymous telemetry</strong>. The app stops sending telemetry from then on.</p>
+
+    <h2>Gopher servers and other connections</h2>
+    <ul>
+        <li><strong>Gopher is not encrypted.</strong> The server you visit, and anyone on the network in between, can see your IP address, the page you ask for and any search words you type.</li>
+        <li><strong>Home page.</strong> Unless you change it, the home page is on gopher.navan.dev, a server I run.</li>
+        <li><strong>Search.</strong> Words you search for from the address bar go to the Veronica-2 search engine at gopher.floodgap.com, which is run by someone else.</li>
+        <li><strong>Pages you follow.</strong> The app contacts their servers to look for new posts. If you turn on notifications, it can also do this in the background. The notifications are created on your device.</li>
+        <li><strong>Sharing.</strong> If you turn on sharing through the web proxy, the links you share open through https://gopher.navan.dev, so requests from people who open them go through that server.</li>
+        <li><strong>Web links</strong> open outside the app, under the policies of the sites they lead to.</li>
+    </ul>
+    <p>Other people run most Gopher servers, and this policy does not cover what they keep.</p>
+
+    <h2>Keeping and deleting data</h2>
+    <ul>
+        <li><strong>On your device:</strong> you can delete bookmarks, followed pages and kept pages in the app. Clear History deletes your history and, from version 1.3, the copies of pages you visited. On iPhone, iPad and Apple Vision Pro, deleting the app deletes all of its data.</li>
+        <li><strong>Telemetry:</strong> it is kept for as long as it is useful for improving the app, and has no fixed deletion date. TelemetryDeck can only delete it by whole months, and nothing in it tells me which records are yours, so I can't delete one person's records on request.</li>
+    </ul>
+
+    <h2>Apple</h2>
+    <p>Apple gives developers download numbers and, if you agreed to share them on your device, crash and usage reports. Those are covered by <a href="https://www.apple.com/legal/privacy/">Apple's privacy policy</a>.</p>
+
+    <h2>This website</h2>
+    <p>This site counts visits with <a href="https://plausible.io/data-policy">Plausible</a>, which does not use cookies.</p>
+
+    <h2>Changes and contact</h2>
+    <p>If this policy changes, the new version will be posted on this page with a new date. You can see <a href="https://github.com/navanchauhan/iGopherBrowser/commits/main/docs/privacy.html">every earlier version on GitHub</a>.</p>
+    <p>Questions? Write to <a href="mailto:igopherbrowser@navan.email">igopherbrowser@navan.email</a>.</p>
+
+    <section class="field-row" style="justify-content: flex-end">
+        <a href="./" class="btn" style="width:140px;">iGopherBrowser</a>
+    </section>
+  </div>
+</div>
+</body>
+</html>

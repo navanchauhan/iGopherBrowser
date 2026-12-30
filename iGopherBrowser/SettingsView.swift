@@ -251,9 +251,12 @@ struct SettingsView: View {
                                 TelemetryDeck.initialize(config: cfg)
                             }
 
-                        Text("Opt out of anonymous telemetry that tracks crashes and random errors.")
+                        Text(telemetryExplanation)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Link("Privacy Policy", destination: privacyPolicyURL)
                     }
                     .padding(.vertical, 4)
                 } label: {
@@ -313,10 +316,11 @@ struct SettingsView: View {
                         cfg.analyticsDisabled = newValue
                         TelemetryDeck.initialize(config: cfg)
                     }
+                Link("Privacy Policy", destination: privacyPolicyURL)
             } header: {
                 Text("Privacy")
             } footer: {
-                Text("Opt out of anonymous telemetry that tracks crashes and random errors.")
+                Text(telemetryExplanation)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -406,6 +410,16 @@ struct SettingsView: View {
         } message: {
             Text(alertMessage)
         }
+    }
+
+    private var privacyPolicyURL: URL { URL(string: "https://web.navan.dev/iGopherBrowser/privacy")! }
+
+    private var telemetryExplanation: String {
+        #if os(Linux)
+        "The Linux version sends no telemetry."
+        #else
+        "Telemetry includes app launches, addresses you enter, pages that fail to load, and details about your device. Search words are left out."
+        #endif
     }
 
     private func saveHomePage() {
