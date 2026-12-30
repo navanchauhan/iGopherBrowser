@@ -4,7 +4,9 @@ import SwiftSyntaxMacros
 @main
 struct SwiftDataMacrosPlugin: CompilerPlugin {
     let providingMacros: [Macro.Type] = [
-        ModelMacro.self
+        ModelMacro.self,
+        ModelPropertyMacro.self,
+        TransientMacro.self,
     ]
 }
 

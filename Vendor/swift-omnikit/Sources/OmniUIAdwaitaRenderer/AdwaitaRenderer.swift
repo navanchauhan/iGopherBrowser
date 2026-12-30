@@ -804,6 +804,8 @@ public extension App {
         size: _Size = _Size(width: 120, height: 42)
     ) async throws {
         _omniAdwaitaRendererEntryTrace("adwaitaMain begin app=\(String(reflecting: Self.self))")
+        // The app may open its model container as soon as it is created.
+        _OmniApplication.identifier = appID
         try await AdwaitaApp(appID: appID, title: title, size: size, Self.self).run()
         _omniAdwaitaRendererEntryTrace("adwaitaMain end app=\(String(reflecting: Self.self))")
     }
