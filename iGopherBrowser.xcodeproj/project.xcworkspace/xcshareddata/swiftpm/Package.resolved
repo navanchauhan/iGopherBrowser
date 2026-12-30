@@ -24,8 +24,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/navanchauhan/swift-gopher.git",
       "state" : {
-        "branch" : "master",
-        "revision" : "0a5bd365baf5bebf4576465a75d9831859ba0e78"
+        "revision" : "de97d51b2ce4fb32977c0286b59c84c18356cddd"
       }
     },
     {

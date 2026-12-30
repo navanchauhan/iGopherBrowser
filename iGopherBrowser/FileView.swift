@@ -7,7 +7,6 @@
 import Foundation
 import GopherHelpers
 import QuickLook
-import SwiftGopherClient
 import SwiftUI
 import TelemetryDeck
 #if os(macOS) || os(Linux)
@@ -43,9 +42,18 @@ nonisolated func determineFileType(data: Data) -> String? {
     return nil
 }
 
+extension FileView {
+    init(_ file: OpenFile) {
+        self.init(item: file.location.item(title: file.title), source: file.source)
+    }
+}
+
 struct FileView: View {
     var item: GopherItem
+    var source = PageSource.network
     private let loader = GopherFileLoader()
+    @State private var savedCopyDate: Date?
+    @State private var pageStore = PageStore.shared
     @State private var loadedFile: LoadedGopherFile?
     @State private var loadError: String?
     @State private var operationMessage: String?
@@ -81,6 +89,7 @@ struct FileView: View {
                     .lineLimit(2)
                 Spacer()
                 if let file = loadedFile {
+                    keepControl(file)
                     downloadControl(file)
                 }
             }
@@ -93,6 +102,11 @@ struct FileView: View {
                 Text("\(file.fileURL.pathExtension.uppercased())  \u{2022}  \(ByteCountFormatter.string(fromByteCount: Int64(file.data.count), countStyle: .file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let savedCopyDate {
+                    Text("Saved copy from \(savedCopyDate.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if let operationMessage {
                     Text(operationMessage).textSelection(.enabled)
                 }
@@ -194,6 +208,46 @@ struct FileView: View {
         }
     }
 
+    /// The server's file, or a stored copy when the server can't be reached.
+    private func loadFromBestSource() async throws -> LoadedGopherFile {
+        savedCopyDate = nil
+        if source == .kept, let copy = pageStore.copy(of: item.location) {
+            let file = try await loader.load(item, from: copy.data)
+            savedCopyDate = copy.savedAt
+            return file
+        }
+        do {
+            let file = try await loader.load(item)
+            pageStore.record(file.data, for: item.location, title: item.message)
+            return file
+        } catch let error as GopherNetworkError {
+            guard let copy = pageStore.copy(of: item.location),
+                  let file = try? await loader.load(item, from: copy.data) else { throw error }
+            savedCopyDate = copy.savedAt
+            return file
+        }
+    }
+
+    private func keepControl(_ file: LoadedGopherFile) -> some View {
+        let isKept = pageStore.isKept(item.location)
+        return Button {
+            if isKept {
+                pageStore.removeKept(item.location)
+            } else {
+                do {
+                    try pageStore.keep(file.data, for: item.location, title: item.message)
+                } catch {
+                    operationMessage = "Could not save the file. \(error.localizedDescription)"
+                }
+            }
+        } label: {
+            Label(isKept ? "Remove Offline Copy" : "Keep Offline",
+                  systemImage: isKept ? "checkmark.circle.fill" : "arrow.down.circle")
+        }
+        .labelStyle(.iconOnly)
+        .accessibilityIdentifier("keep-file-offline-button")
+    }
+
     private func loadFile() async {
         loadedFile = nil
         loadError = nil
@@ -205,7 +259,7 @@ struct FileView: View {
         previewURL = nil
         #endif
         do {
-            let file = try await loader.load(item)
+            let file = try await loadFromBestSource()
             try Task.checkCancellation()
             loadedFile = file
             if file.fileURL.pathExtension == "bin" {

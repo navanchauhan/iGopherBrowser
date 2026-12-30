@@ -11,19 +11,16 @@ import SwiftUI
 /// lowest-priority items into its overflow menu when space runs out.
 ///
 /// Every item needs a title and a symbol. Text-only and custom views can't move to the side.
-struct BrowserToolbar: ToolbarContent {
-    let shareURL: URL
+struct BrowserToolbar<PageMenu: View>: ToolbarContent {
+    let tabCount: Int
     let canGoBack: Bool
     let canGoForward: Bool
-    let canBookmark: Bool
-    let canFind: Bool
     let onBack: () -> Void
     let onForward: () -> Void
     let onHome: () -> Void
-    let onAddBookmark: () -> Void
     let onShowBookmarks: () -> Void
-    let onFind: () -> Void
-    let onShowPreferences: () -> Void
+    let onShowTabs: () -> Void
+    @ViewBuilder let pageMenu: PageMenu
 
     var body: some ToolbarContent {
         if #available(iOS 27.0, *) {
@@ -32,27 +29,19 @@ struct BrowserToolbar: ToolbarContent {
             navigationItems
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
-        ToolbarItemGroup(placement: .bottomBar) {
+        ToolbarItem(placement: .bottomBar) {
             Button("Home", systemImage: "house", action: onHome)
                 .accessibilityIdentifier("home-button")
-            Button("Add Bookmark", systemImage: "bookmark", action: onAddBookmark)
-                .disabled(!canBookmark)
-                .accessibilityIdentifier("add-bookmark-button")
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItemGroup(placement: .bottomBar) {
+            Button("Tabs", systemImage: "square.on.square", action: onShowTabs)
+                .accessibilityValue("\(tabCount) open")
+                .accessibilityIdentifier("tabs-button")
             Button("Bookmarks and History", systemImage: "book", action: onShowBookmarks)
                 .accessibilityIdentifier("bookmarks-history-button")
             Menu("More", systemImage: "ellipsis") {
-                Button("Find in Page", systemImage: "doc.text.magnifyingglass", action: onFind)
-                    .disabled(!canFind)
-                    .accessibilityIdentifier("find-in-page-button")
-                ShareLink(item: shareURL) {
-                    Label("Share", systemImage: "square.and.arrow.up")
-                }
-                Divider()
-                Button("Settings", systemImage: "gear", action: onShowPreferences)
-                    .accessibilityIdentifier("settings-button")
+                pageMenu
             }
             .accessibilityIdentifier("browser-menu-button")
         }
@@ -83,10 +72,10 @@ struct BrowserAddressBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            TextField("Gopher address", text: $url)
-                .keyboardType(.URL)
+            TextField("Search or enter an address", text: $url)
+                // Unlike the URL keyboard, this one has a space bar for searches.
+                .keyboardType(.webSearch)
                 .textInputAutocapitalization(.never)
-                .textContentType(.URL)
                 .autocorrectionDisabled()
                 .submitLabel(.go)
                 .onSubmit(onGo)

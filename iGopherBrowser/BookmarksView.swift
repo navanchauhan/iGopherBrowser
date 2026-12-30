@@ -11,6 +11,10 @@ import SwiftData
 struct BookmarksHistoryView: View {
     enum Section: String, CaseIterable, Identifiable {
         case bookmarks = "Bookmarks"
+        #if !os(Linux)
+        case following = "Following"
+        case offline = "Offline"
+        #endif
         case history = "History"
         var id: Self { self }
     }
@@ -22,7 +26,14 @@ struct BookmarksHistoryView: View {
 
     @State private var selectedSection: Section = .bookmarks
 
+    #if os(iOS)
+    private static let bookmarkHint = "Choose More > Add Bookmark to save a page."
+    #else
+    private static let bookmarkHint = "Click the bookmark button to save a page."
+    #endif
+
     var onSelectItem: ((String, Int, String) -> Void)?
+    var onOpen: ((GopherLocation, PageSource) -> Void)?
 
     var body: some View {
         NavigationStack {
@@ -40,6 +51,18 @@ struct BookmarksHistoryView: View {
                     switch selectedSection {
                     case .bookmarks:
                         bookmarksList
+                    #if !os(Linux)
+                    case .following:
+                        FollowingList { location in
+                            onOpen?(location, .network)
+                            dismiss()
+                        }
+                    case .offline:
+                        KeptPagesList { location in
+                            onOpen?(location, .kept)
+                            dismiss()
+                        }
+                    #endif
                     case .history:
                         historyList
                     }
@@ -56,9 +79,12 @@ struct BookmarksHistoryView: View {
                     .accessibilityIdentifier("bookmarks-history-done-button")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if selectedSection == .bookmarks {
+                    if selectedSection == .bookmarks || selectedSection == .offline {
                         EditButton()
-                    } else {
+                    } else if selectedSection == .following {
+                        // Pulling down also resizes the sheet, so there is a button too.
+                        CheckFollowedButton()
+                    } else if selectedSection == .history {
                         Button("Clear") {
                             clearHistory()
                         }
@@ -76,6 +102,10 @@ struct BookmarksHistoryView: View {
                             .disabled(historyItems.isEmpty)
                             .accessibilityIdentifier("clear-history-button")
                     }
+                }
+                #else
+                ToolbarItem(placement: .primaryAction) {
+                    if selectedSection == .following { CheckFollowedButton() }
                 }
                 #endif
                 ToolbarItem(placement: .confirmationAction) {
@@ -97,7 +127,7 @@ struct BookmarksHistoryView: View {
             ContentUnavailableView(
                 "No Bookmarks",
                 systemImage: "bookmark",
-                description: Text("Tap the bookmark icon to save pages.")
+                description: Text(Self.bookmarkHint)
             )
         } else {
             List {

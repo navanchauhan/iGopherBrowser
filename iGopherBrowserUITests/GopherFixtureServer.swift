@@ -5,16 +5,21 @@ final class GopherFixtureServer {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "GopherFixtureServer")
 
-    var port: UInt16 {
-        listener.port!.rawValue
-    }
+    private var phlogVisits = 0
+    private(set) var port: UInt16 = 0
+
+    func stop() { listener.cancel() }
 
     init() throws {
         listener = try NWListener(using: .tcp, on: 0)
         listener.newConnectionHandler = { [weak self] connection in
             self?.handle(connection)
         }
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
         listener.start(queue: queue)
+        _ = ready.wait(timeout: .now() + 10)
+        port = listener.port?.rawValue ?? 0
     }
 
     deinit {
@@ -26,7 +31,15 @@ final class GopherFixtureServer {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, _ in
             let selector = data.flatMap { String(data: $0, encoding: .utf8) }?
                 .trimmingCharacters(in: .newlines) ?? "/"
-            let response = Self.response(for: selector, port: self.port)
+            let response: Data
+            if selector == "/phlog" {
+                self.phlogVisits += 1
+                response = Self.menu(["iMy Phlog\tfake\tlocalhost\t70"] + (1...self.phlogVisits).reversed().map {
+                    "0Post \($0)\t/post/\($0).txt\t127.0.0.1\t\(self.port)"
+                })
+            } else {
+                response = Self.response(for: selector, port: self.port)
+            }
             let sendResponse = {
                 connection.send(content: response, completion: .contentProcessed { _ in
                     connection.cancel()
@@ -77,6 +90,13 @@ final class GopherFixtureServer {
                 "iNested directory\tfake\tlocalhost\t\(port)",
                 "0Read Me\t/readme.txt\t127.0.0.1\t\(port)"
             ])
+        case "/long":
+            return menu((1...200).map { line in
+                line.isMultiple(of: 5)
+                    ? "1Link \(line)\t/docs\t127.0.0.1\t\(port)" : "iLine \(line)\tfake\tlocalhost\t\(port)"
+            })
+        case _ where selector.hasPrefix("/post/"):
+            return Data("Words of post \(selector.dropFirst(6).dropLast(4))\n".utf8)
         case "/about.txt":
             return Data("About Fixture\nSwiftUI browser content\nFindable needle\n".utf8)
         case "/readme.txt":

@@ -10,6 +10,10 @@ enum LaunchConfiguration {
         ProcessInfo.processInfo.arguments.contains("-uiTesting")
     }
 
+    /// UI tests start without anything stored by earlier runs.
+    static let temporaryFolder: URL? = isUITesting
+        ? FileManager.default.temporaryDirectory.appendingPathComponent("UITest-" + UUID().uuidString) : nil
+
     static var shouldAutoLoadHome: Bool {
         ProcessInfo.processInfo.arguments.contains("-uiTestingAutoLoadHome")
     }
@@ -24,6 +28,7 @@ enum LaunchConfiguration {
 
         UserDefaults.standard.set(true, forKey: "telemetryOptOut")
         UserDefaults.standard.set(false, forKey: "crtMode")
+        UserDefaults.standard.set(false, forKey: "notifiesAboutPosts")
         UserDefaults.standard.set(true, forKey: "hasFinishedFirstRunTips")
         UserDefaults.standard.set(WhatsNewConfig.currentVersion, forKey: "lastSeenWhatsNewVersion")
 

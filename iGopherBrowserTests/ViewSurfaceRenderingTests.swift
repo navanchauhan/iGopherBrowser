@@ -233,19 +233,15 @@ private struct ToolbarHarness: View {
             )
             .toolbar {
                 BrowserToolbar(
-                    shareURL: URL(string: "gopher://example.com:70/")!,
+                    tabCount: 2,
                     canGoBack: true,
                     canGoForward: true,
-                    canBookmark: true,
-                    canFind: true,
                     onBack: {},
                     onForward: {},
                     onHome: {},
-                    onAddBookmark: {},
                     onShowBookmarks: {},
-                    onFind: {},
-                    onShowPreferences: {}
-                )
+                    onShowTabs: {}
+                ) { Button("Settings", systemImage: "gear") {} }
             }
         }
     }
