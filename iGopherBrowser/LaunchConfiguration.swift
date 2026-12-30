@@ -22,13 +22,18 @@ enum LaunchConfiguration {
         ProcessInfo.processInfo.arguments.contains("-uiTestingSeedDemoData")
     }
 
+    /// Starts as if someone already follows the home page and wants notifications.
+    static var notifiesAboutPosts: Bool {
+        ProcessInfo.processInfo.arguments.contains("-uiTestingNotifiesAboutPosts")
+    }
+
     static func apply() {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-uiTesting") else { return }
 
         UserDefaults.standard.set(true, forKey: "telemetryOptOut")
         UserDefaults.standard.set(false, forKey: "crtMode")
-        UserDefaults.standard.set(false, forKey: "notifiesAboutPosts")
+        UserDefaults.standard.set(notifiesAboutPosts, forKey: "notifiesAboutPosts")
         UserDefaults.standard.set(true, forKey: "hasFinishedFirstRunTips")
         UserDefaults.standard.set(WhatsNewConfig.currentVersion, forKey: "lastSeenWhatsNewVersion")
 

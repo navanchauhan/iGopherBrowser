@@ -33,9 +33,13 @@ final class PostNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     /// Call once while the app launches, before the system delivers a tapped notification.
     func start() {
-        guard !LaunchConfiguration.isUITesting else { return }
+        guard !LaunchConfiguration.isUITesting || LaunchConfiguration.notifiesAboutPosts else { return }
         UNUserNotificationCenter.current().delegate = self
+        #if os(macOS)
         scheduleCheck()
+        #endif
+        // iOS stops the app if it asks for a check now, because SwiftUI only registers
+        // `backgroundTask` later in the launch. ContentView asks when the app leaves the screen.
     }
 
     /// Returns false if the person has turned notifications off for this app.

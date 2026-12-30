@@ -141,6 +141,9 @@ final class FollowingStore {
            let pages = try? JSONDecoder().decode([FollowedPage].self, from: data) {
             self.pages = pages
         }
+        if LaunchConfiguration.notifiesAboutPosts, pages.isEmpty {
+            pages = [FollowedPage(GopherLocation(host: "127.0.0.1", port: 9), title: "Followed")]
+        }
     }
 
     func isFollowing(_ location: GopherLocation) -> Bool {

@@ -358,6 +358,22 @@ final class BrowserEndToEndTests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 10))
     }
 
+    #if os(iOS)
+    /// iOS stops an app that schedules a background check too early in its launch.
+    func testLaunchingWithNotificationsOn() throws {
+        app.terminate()
+        app.launchArguments.append("-uiTestingNotifiesAboutPosts")
+        app.launch()
+        XCTAssertTrue(app.buttons["home-button"].waitForExistence(timeout: 10))
+        // The check is scheduled when the app leaves the screen.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10)
+            || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.buttons["home-button"].waitForExistence(timeout: 10))
+    }
+    #endif
+
     func testReadingWithoutTheServer() throws {
         loadFixtureRoot()
         XCTAssertTrue(app.staticTexts["Welcome to Fixture Gopher"].waitForExistence(timeout: 10))
