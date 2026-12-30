@@ -43,7 +43,3 @@ final class HistoryItem {
         GopherLocation(host: host, port: port, selector: selector).displayString
     }
 }
-
-#if os(Linux)
-extension HistoryItem: Codable {}
-#endif

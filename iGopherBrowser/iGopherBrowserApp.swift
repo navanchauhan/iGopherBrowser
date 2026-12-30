@@ -43,9 +43,7 @@ struct iGopherBrowserApp: App {
         let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: isUITesting)
         do {
             let container = try ModelContainer(for: schema, configurations: [modelConfiguration])
-            #if os(Linux)
-            BrowserArchive.restore(into: container.mainContext)
-            #endif
+            LegacyLibrary.move(into: container.mainContext)
             return container
         } catch {
             fatalError("Could not create ModelContainer: \(error)")

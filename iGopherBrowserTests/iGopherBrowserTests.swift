@@ -132,27 +132,58 @@ extension iGopherBrowserTests {
     }
 }
 
-#if os(Linux)
 @MainActor
 extension iGopherBrowserTests {
-    func testRestoresBrowserLibrary() async throws {
+    private static let archive = """
+        {"bookmarks":[{"id":"6B29FC40-CA47-1067-B31D-00DD010662DA","title":"Example","host":"example.org",\
+        "port":70,"selector":"/posts","dateAdded":700000000.25}],"history":[{"id":"6B29FC40-CA47-1067-B31D-00DD010662DB",\
+        "title":"Visited","host":"example.org","port":7071,"selector":"/notes","visitedAt":700000001.5}]}
+        """
+
+    private func openLibrary(_ url: URL) throws -> ModelContainer {
+        let schema = Schema([Bookmark.self, HistoryItem.self])
+        return try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
+    }
+
+    func testLibraryFromTheBetaMovesOnce() async throws {
+        let suite = "iGopherBrowserTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let url = folder.appendingPathComponent("library.store")
+
+        // The second round is a launch after one that stopped before it removed the old data.
+        for _ in 0..<2 {
+            defaults.set(Data(Self.archive.utf8), forKey: LegacyLibrary.key)
+            let container = try openLibrary(url)
+            LegacyLibrary.move(into: container.mainContext, from: defaults)
+            XCTAssertNil(defaults.data(forKey: LegacyLibrary.key))
+
+            let context = try openLibrary(url).mainContext
+            let bookmarks = try context.fetch(FetchDescriptor<Bookmark>())
+            let visits = try context.fetch(FetchDescriptor<HistoryItem>())
+            XCTAssertEqual(bookmarks.map(\.id.uuidString), ["6B29FC40-CA47-1067-B31D-00DD010662DA"])
+            XCTAssertEqual(bookmarks.first?.dateAdded, Date(timeIntervalSinceReferenceDate: 700_000_000.25))
+            XCTAssertEqual(visits.map(\.urlString), ["example.org:7071/notes"])
+            XCTAssertEqual(visits.first?.visitedAt, Date(timeIntervalSinceReferenceDate: 700_000_001.5))
+        }
+    }
+
+    #if os(Linux)
+    // SwiftData on Apple platforms refuses to open such a store in the first place.
+    func testLibraryFromTheBetaStaysWhenItCannotBeSaved() async throws {
         let suite = "iGopherBrowserTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let original = ModelContext()
-        let saved = Bookmark(title: "Example", host: "example.org", port: 70, selector: "/posts")
-        let visit = HistoryItem(title: "Visited", host: "example.org", port: 7071, selector: "/notes")
-        original.insert(saved)
-        original.insert(visit)
-        BrowserArchive.save(original, defaults: defaults)
-        let restored = ModelContext()
-        BrowserArchive.restore(into: restored, defaults: defaults)
-        XCTAssertEqual(restored.fetch(Bookmark.self).first?.id, saved.id)
-        XCTAssertEqual(restored.fetch(HistoryItem.self).first?.urlString, visit.urlString)
-        restored.reset()
-        BrowserArchive.save(restored, defaults: defaults)
-        BrowserArchive.restore(into: restored, defaults: defaults)
-        XCTAssertTrue(restored.fetch(HistoryItem.self).isEmpty)
+        defaults.set(Data(Self.archive.utf8), forKey: LegacyLibrary.key)
+        let container = try openLibrary(URL(fileURLWithPath: "/dev/null/library.store"))
+        LegacyLibrary.move(into: container.mainContext, from: defaults)
+        XCTAssertNotNil(defaults.data(forKey: LegacyLibrary.key))
+        XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<Bookmark>()).count, 1)
     }
+    #endif
 }
-#endif

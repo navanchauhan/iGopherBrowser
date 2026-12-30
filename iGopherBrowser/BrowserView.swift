@@ -655,9 +655,6 @@ struct BrowserView: View {
             selector: location.selector
         )
         modelContext.insert(historyItem)
-        #if os(Linux)
-        BrowserArchive.save(modelContext)
-        #endif
     }
 
     private func applyScreenshotLaunchStateIfNeeded() {
