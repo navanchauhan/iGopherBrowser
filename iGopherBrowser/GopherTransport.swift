@@ -29,7 +29,8 @@ final class LinuxGopherClient: @unchecked Sendable {
 
     nonisolated func sendRawRequest(
         to host: String, port: Int, message: String,
-        maximumBytes: Int = 64 * 1_048_576, timeout: Duration = .seconds(45)
+        maximumBytes: Int = 64 * 1_048_576, timeout: Duration? = .seconds(45),
+        idleTimeout: Duration = .seconds(15)
     ) async throws -> Data {
         guard GopherMenuParser.isValidHost(host), (1...65535).contains(port), message.hasSuffix("\r\n"),
               !message.utf8.dropLast(2).contains(where: { $0 == 0 || $0 == 10 || $0 == 13 })
@@ -44,7 +45,7 @@ final class LinuxGopherClient: @unchecked Sendable {
                     lock.withLock { requests?[id] = nil }
                     pending.leave()
                 }
-                return try await transfer(host, port, message, maximumBytes, timeout)
+                return try await transfer(host, port, message, maximumBytes, timeout, idleTimeout)
             }
             requests?[id] = task
             return task
@@ -57,7 +58,8 @@ final class LinuxGopherClient: @unchecked Sendable {
     }
 
     private nonisolated func transfer(
-        _ host: String, _ port: Int, _ message: String, _ maximumBytes: Int, _ timeout: Duration
+        _ host: String, _ port: Int, _ message: String, _ maximumBytes: Int,
+        _ timeout: Duration?, _ idleTimeout: Duration
     ) async throws -> Data {
         try Task.checkCancellation()
         let channel: NIOAsyncChannel<ByteBuffer, ByteBuffer>
@@ -82,12 +84,16 @@ final class LinuxGopherClient: @unchecked Sendable {
             if case ChannelError.connectTimeout = error { throw GopherNetworkError.timedOut }
             throw GopherNetworkError.cannotConnect(host)
         }
+        let deadline = Deadline(timeout: timeout, idleTimeout: idleTimeout)
         do {
             return try await channel.executeThenClose { inbound, outbound in
                 try await withThrowingTaskGroup(of: Data.self) { tasks in
                     tasks.addTask {
-                        try await Task.sleep(for: timeout)
-                        throw GopherNetworkError.timedOut
+                        while true {
+                            let end = deadline.end
+                            guard end > .now else { throw GopherNetworkError.timedOut }
+                            try await Task.sleep(until: end, clock: .continuous)
+                        }
                     }
                     tasks.addTask {
                         try await withTaskCancellationHandler {
@@ -99,6 +105,7 @@ final class LinuxGopherClient: @unchecked Sendable {
                                     throw GopherNetworkError.tooLarge(maximumBytes)
                                 }
                                 data.append(contentsOf: buffer.readableBytesView)
+                                deadline.dataArrived()
                             }
                             try Task.checkCancellation()
                             return data
@@ -114,6 +121,28 @@ final class LinuxGopherClient: @unchecked Sendable {
             try Task.checkCancellation()
             if let error = error as? GopherNetworkError { throw error }
             throw GopherNetworkError.interrupted
+        }
+    }
+
+    /// The whole request may take `timeout`, and each wait for more data `idleTimeout`.
+    private final class Deadline: @unchecked Sendable {
+        private let lock = NSLock()
+        private let last: ContinuousClock.Instant?
+        private let idleTimeout: Duration
+        nonisolated(unsafe) private var idleEnd: ContinuousClock.Instant
+
+        nonisolated init(timeout: Duration?, idleTimeout: Duration) {
+            last = timeout.map { .now + $0 }
+            self.idleTimeout = idleTimeout
+            idleEnd = .now + idleTimeout
+        }
+
+        nonisolated var end: ContinuousClock.Instant {
+            lock.withLock { last.map { min($0, idleEnd) } ?? idleEnd }
+        }
+
+        nonisolated func dataArrived() {
+            lock.withLock { idleEnd = .now + idleTimeout }
         }
     }
 

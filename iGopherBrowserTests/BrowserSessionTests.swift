@@ -95,7 +95,8 @@ struct BrowserSessionTests {
     @Test("A failed forward request can be retried without losing navigation history")
     func failedForwardRetry() async {
         let fetcher = MockGopherFetcher(itemsBySelector: [:])
-        let session = BrowserSession(fetcher: fetcher)
+        // Without pages in memory, Back and Forward need the server.
+        let session = BrowserSession(fetcher: fetcher, snapshotLimit: 0)
         let home = GopherLocation(host: "example.com", selector: "/")
         let next = GopherLocation(host: "example.com", selector: "/next")
         await session.load(home)

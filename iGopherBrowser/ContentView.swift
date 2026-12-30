@@ -6,7 +6,6 @@
 //
 
 import GopherHelpers
-import SwiftGopherClient
 import SwiftUI
 
 struct GopherNode: Identifiable, Equatable {
@@ -30,7 +29,13 @@ struct ContentView: View {
 
     @State public var hosts: [GopherNode] = []
     @State private var selectedNode: GopherNode?
-    @State var browserSession = BrowserSession()
+    #if os(Linux)
+    @State private var browserSession = BrowserSession(cache: PageStore.shared)
+    #else
+    @State private var tabs: BrowserTabs
+    @State private var notifications = PostNotifications.shared
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
     #if os(iOS)
     @State private var compactColumn = NavigationSplitViewColumn.detail
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -53,15 +58,64 @@ struct ContentView: View {
     @AppStorage("lastSeenWhatsNewVersion") private var lastSeenWhatsNewVersion: String = ""
 
     @State private var showWhatsNew = false
+    private static let crtFeature = WhatsNewFeature(
+        id: "crt-mode",
+        title: "CRT Display Mode",
+        message: "Phosphor glow, scanlines and a subtle vignette for every Gopherhole. Change the style anytime in Settings.",
+        iconSystemName: "display"
+    )
+    #if os(Linux)
+    private static let whatsNewFeatures = [crtFeature]
+    #else
     private static let whatsNewFeatures = [
         WhatsNewFeature(
-            id: "crt-mode",
-            title: "CRT Display Mode",
-            message:
-                "Immerse yourself in phosphor glow, scanlines, and subtle vignette effects for every Gopherhole. You can change the display style anytime in Settings.",
-            iconSystemName: "display"
-        )
+            id: "tabs",
+            title: "Tabs, Side by Side",
+            message: "Open several pages at once. On a wide screen, two of them fit next to each other.",
+            iconSystemName: "square.on.square"
+        ),
+        WhatsNewFeature(
+            id: "following",
+            title: "Follow Phlogs and Feeds",
+            message: "Choose More > Follow This Page to see new posts in your library. You can also get notifications.",
+            iconSystemName: "dot.radiowaves.up.forward"
+        ),
+        WhatsNewFeature(
+            id: "offline",
+            title: "Read Offline",
+            message: "Keep any page or file on this device. Going back is instant, and pages you visited still open when a server is down.",
+            iconSystemName: "arrow.down.circle"
+        ),
+        WhatsNewFeature(
+            id: "search",
+            title: "Search Gopherspace",
+            message: "Type words instead of an address to search with Veronica-2.",
+            iconSystemName: "magnifyingglass"
+        ),
+        crtFeature,
     ]
+    #endif
+
+    #if os(Linux)
+    init() {}
+    #else
+    init(browserSession: BrowserSession? = nil) {
+        _tabs = State(initialValue: browserSession.map { BrowserTabs(session: $0) } ?? BrowserTabs())
+    }
+
+    /// Two pages fit side by side unless this is an iPhone, or a folded iPhone Duo.
+    private var canSplit: Bool {
+        #if os(iOS)
+        horizontalSizeClass == .regular
+        #else
+        true
+        #endif
+    }
+
+    private var panes: some View {
+        PagePanes(tabs: tabs, hosts: $hosts, selectedNode: $selectedNode, canSplit: canSplit)
+    }
+    #endif
 
     var body: some View {
         ZStack {
@@ -82,18 +136,25 @@ struct ContentView: View {
                         columnVisibility: $columnVisibility,
                         preferredCompactColumn: $compactColumn
                     ) {
-                        BrowserLibrarySidebar { node in
-                            selectedNode = node
-                            compactColumn = .detail
-                        }
+                        BrowserLibrarySidebar(
+                            onSelect: { node in
+                                selectedNode = node
+                                compactColumn = .detail
+                            },
+                            onOpen: { location, source in
+                                tabs.open(location, from: source)
+                                compactColumn = .detail
+                            })
                     } detail: {
-                        BrowserView(hosts: $hosts, selectedNode: $selectedNode, session: browserSession)
+                        panes
                     }
                     .navigationSplitViewStyle(.balanced)
                     .onGeometryChange(for: Bool.self) { $0.size.width < 700 } action: { isNarrow = $0 }
                     .onChange(of: isNarrow) { updateSidebar() }
                     // The system shows the sidebar again when the display unfolds.
                     .onChange(of: horizontalSizeClass) { updateSidebar() }
+                    // Two pages need the room more than the library does.
+                    .onChange(of: tabs.isSplit) { updateSidebar() }
                 #else
                     NavigationSplitView(columnVisibility: $columnVisibility) {
                         SidebarView(
@@ -104,7 +165,11 @@ struct ContentView: View {
                         )
                         .listStyle(.sidebar)
                     } detail: {
-                        BrowserView(hosts: $hosts, selectedNode: $selectedNode)
+                        #if os(Linux)
+                        BrowserView(hosts: $hosts, selectedNode: $selectedNode, session: browserSession)
+                        #else
+                        panes
+                        #endif
                     }
                 #endif
             }
@@ -121,9 +186,7 @@ struct ContentView: View {
             WhatsNewView(
                 features: Self.whatsNewFeatures,
                 dismissTitle: "Continue",
-                onPrimaryAction: {
-                    activateCRTPreview()
-                },
+                onPrimaryAction: nil,
                 onDismiss: {
                     lastSeenWhatsNewVersion = WhatsNewConfig.currentVersion
                     showWhatsNew = false
@@ -135,6 +198,23 @@ struct ContentView: View {
         }
         // Covers the page, the sidebar and every sheet.
         .tint(crtMode ? (CRTPhosphorColor(rawValue: crtPhosphorColor) ?? .green).color : accentColour)
+        #if !os(Linux)
+        .onOpenURL { tabs.open(GopherLocation($0.absoluteString)) }
+        .onChange(of: notifications.openedURL, initial: true) { openNotification() }
+        .onChange(of: tabs.savedState) { tabs.save() }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            switch phase {
+            case .active: Task { await FollowingStore.shared.check(olderThan: 15 * 60) }
+            case .background: notifications.scheduleCheck()
+            default: break
+            }
+        }
+        .background {
+            Button("") { tabs.newTab() }
+                .keyboardShortcut("t", modifiers: .command)
+                .hidden()
+        }
+        #endif
         .onAppear {
             evaluateWhatsNewPresentation()
         }
@@ -145,7 +225,20 @@ struct ContentView: View {
 
     #if os(iOS)
     private func updateSidebar() {
-        columnVisibility = isNarrow ? .detailOnly : .all
+        columnVisibility = isNarrow || tabs.isSplit ? .detailOnly : .all
+    }
+    #endif
+
+    #if !os(Linux)
+    private func openNotification() {
+        guard let url = notifications.openedURL else { return }
+        notifications.openedURL = nil
+        if url.hasPrefix("gopher:") {
+            tabs.open(GopherLocation(url))
+        } else if let url = URL(string: url) {
+            FollowingStore.shared.markRead(url: url.absoluteString)
+            openURL(url: url)
+        }
     }
     #endif
 
@@ -160,12 +253,39 @@ struct ContentView: View {
         }
     }
 
-    private func activateCRTPreview() {
-        crtMode = true
-        crtPhosphorColor = CRTPhosphorColor.amber.rawValue
-    }
-
 }
+
+#if !os(Linux)
+/// The page on screen, or two of them: side by side when wide, one above the other when tall.
+private struct PagePanes: View {
+    let tabs: BrowserTabs
+    @Binding var hosts: [GopherNode]
+    @Binding var selectedNode: GopherNode?
+    let canSplit: Bool
+    @State private var isWide = true
+
+    var body: some View {
+        let ids = canSplit ? tabs.panes : [tabs.activeID]
+        let layout = isWide ? AnyLayout(HStackLayout(spacing: 1)) : AnyLayout(VStackLayout(spacing: 1))
+        layout {
+            ForEach(tabs.tabs.filter { ids.contains($0.id) }) { tab in
+                BrowserView(
+                    hosts: $hosts,
+                    selectedNode: tab.id == tabs.activeID ? $selectedNode : .constant(nil),
+                    session: tab.session, tabs: tabs, tabID: tab.id, canSplit: canSplit)
+                    // Hides the colour of the line between the pages.
+                    .background(.background)
+                    #if os(iOS)
+                    .environment(\.horizontalSizeClass, ids.count == 2 || !canSplit ? .compact : .regular)
+                    #endif
+            }
+        }
+        .sheet(isPresented: Bindable(tabs).isListShown) { TabsView(tabs: tabs) }
+        .background(ids.count == 2 ? AnyShapeStyle(.separator) : AnyShapeStyle(.clear))
+        .onGeometryChange(for: Bool.self) { $0.size.width >= $0.size.height } action: { isWide = $0 }
+    }
+}
+#endif
 
 //#Preview {
 //  ContentView()

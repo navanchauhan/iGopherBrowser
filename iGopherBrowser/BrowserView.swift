@@ -74,6 +74,24 @@ struct BrowserView: View {
 
     @Binding public var hosts: [GopherNode]
     @Binding var selectedNode: GopherNode?
+    /// The tabs this page belongs to, if any.
+    private let tabs: BrowserTabs?
+    private let tabID: UUID?
+    private let canSplit: Bool
+    #if !os(Linux)
+    @State private var following = FollowingStore.shared
+    @State private var pageStore = PageStore.shared
+    @State private var isExporting = false
+    @State private var offersNotifications = false
+    @State private var problem: String?
+    @AppStorage("hasOfferedPostNotifications") private var hasOfferedNotifications = false
+    #endif
+    #if os(macOS)
+    @State private var keyMonitor: Any?
+    #endif
+
+    /// Side by side, only one page responds to the toolbar and the keyboard.
+    private var isActive: Bool { tabs == nil || tabs?.activeID == tabID }
 
     @MainActor
     init(hosts: Binding<[GopherNode]>, selectedNode: Binding<GopherNode?>) {
@@ -84,8 +102,14 @@ struct BrowserView: View {
     init(
         hosts: Binding<[GopherNode]>,
         selectedNode: Binding<GopherNode?>,
-        session: BrowserSession
+        session: BrowserSession,
+        tabs: BrowserTabs? = nil,
+        tabID: UUID? = nil,
+        canSplit: Bool = false
     ) {
+        self.tabs = tabs
+        self.tabID = tabID
+        self.canSplit = canSplit
         self._hosts = hosts
         self._selectedNode = selectedNode
         self._session = State(initialValue: session)
@@ -95,14 +119,14 @@ struct BrowserView: View {
     @State private var showSearchInput = false
     @State var selectedSearchItem: Int?
 
+    #if os(Linux)
     @State private var sidebarFile: GopherNode?
+    #endif
     @State private var sessionNode: GopherNode?
     @State private var showPreferences = false
     @State private var showBookmarks = false
     @State private var showAddBookmark = false
 
-    @Namespace var topID
-    @State private var scrollToTop: Bool = false
 
     @State private var showHomeTooltip: Bool = false
     @State private var didApplyScreenshotLaunchState = false
@@ -111,6 +135,7 @@ struct BrowserView: View {
     @FocusState private var isURLFocused: Bool
     @State private var listWidth: CGFloat = 0
     @State private var topInset: CGFloat = 0
+    @State private var listTop: CGFloat = 0
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -140,195 +165,99 @@ struct BrowserView: View {
     }
 
     var body: some View {
-        @Bindable var session = session
-
-        NavigationStack {
-            VStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    if session.isLoading && session.items.isEmpty {
-                        BrowserLoadingState()
-                    } else if let errorMessage = session.errorMessage, session.items.isEmpty {
-                        BrowserErrorState(message: errorMessage) {
-                            performGopherRequest(clearForward: false)
-                        }
-                    } else if session.items.count >= 1 {
-                        ScrollViewReader { proxy in
-                            List {
-                                ForEach(Array(session.items.enumerated()), id: \.offset) { idx, item in
-                                    GopherItemRow(
-                                        item: item,
-                                        linkColor: effectiveLinkColor,
-                                        textColor: effectiveTextColor,
-                                        crtMode: crtMode,
-                                        index: idx,
-                                        layout: session.layout,
-                                        availableWidth: listWidth,
-                                        openDirectory: { item in
-                                            performGopherRequest(
-                                                host: item.host, port: item.port,
-                                                selector: item.selector)
-                                            #if canImport(UIKit)
-                                                hideKeyboard()
-                                            #endif
-                                        },
-                                        openSearch: { _ in
-                                            #if canImport(UIKit)
-                                                hideKeyboard()
-                                            #endif
-                                            self.selectedSearchItem = idx
-                                            self.showSearchInput = true
-                                        },
-                                        openExternalURL: { openLink($0) },
-                                        openSession: { open($0) }
-                                    )
-                                    .id(idx)
-                                    .listRowBackground(rowBackgroundColor(for: idx))
-                                }
-                            }
-                            .listStyle(.plain)
-                            #if !os(Linux)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
-                            // iPhone Duo has no status bar above the page, so keep the first
-                            // line away from the rounded corners.
-                            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
-                            .contentMargins(.top, max(0, 16 - topInset), for: .scrollContent)
-                            #endif
-                            .environment(\.defaultMinListRowHeight, 0)
-                            .scrollContentBackground(crtMode ? .hidden : .automatic)
-                            .background(crtMode ? Color.clear : Color.clear)
-                            .clipShape(.rect(cornerRadius: 10))
-                            .onChange(of: scrollToTop) { _, _ in
-                                // TODO: Cleanup
-                                proxy.scrollTo(0, anchor: .top)
-                            }
-                            .onChange(of: selectedSearchItem) { _, newValue in
-                                if newValue != nil {
-                                    self.showSearchInput = true
-                                }
-                            }
-                            .onChange(of: session.currentFindIndex) { _, newIndex in
-                                if !session.findMatches.isEmpty && newIndex < session.findMatches.count {
-                                    withAnimation {
-                                        proxy.scrollTo(session.findMatches[newIndex], anchor: .center)
-                                    }
-                                }
-                            }
-                            .onChange(of: session.findText) { _, _ in
-                                session.currentFindIndex = 0
-                                if !session.findMatches.isEmpty {
-                                    withAnimation {
-                                        proxy.scrollTo(session.findMatches[0], anchor: .center)
-                                    }
-                                }
-                            }
-                            .safeAreaInset(edge: .top) {
-                                if showFindInPage {
-                                    FindInPageBar(
-                                        findText: $session.findText,
-                                        currentIndex: $session.currentFindIndex,
-                                        totalMatches: session.findMatches.count,
-                                        isFocused: $isFindFocused,
-                                        onDismiss: {
-                                            showFindInPage = false
-                                            session.findText = ""
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        ContentUnavailableView {
-                            Label("Your Gopher Home", systemImage: "house")
-                        } description: {
-                            Text("Open your homepage or enter a Gopher address below.")
-                        } actions: {
-                            Button("Open Home", action: handleHomeTap)
-                                .buttonStyle(.borderedProminent)
-                                .foregroundStyle(crtMode ? .black : .white)
-                        }
-                    }
+        pageWithLibrary
+        .onAppear {
+            session.hosts = hosts
+            applyScreenshotLaunchStateIfNeeded()
+            if !LaunchConfiguration.isUITesting && !didLoadInitialHome {
+                didLoadInitialHome = true
+                if session.address == nil && !session.isLoading {
+                    completeFirstRunExperience()
+                    session.urlText = homeURL.absoluteString
+                    performGopherRequest(clearForward: false)
                 }
-                #if !os(Linux)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background {
-                    if crtMode { CRTTheme.screenBackground.ignoresSafeArea() }
-                }
-                // ContentView's crtEffect draws these on Linux.
-                .overlay {
-                    if crtMode {
-                        if crtScanlines {
-                            ScanlineOverlay().allowsHitTesting(false)
-                        }
-                        if crtVignette {
-                            CRTVignette().allowsHitTesting(false)
-                        }
-                    }
-                }
-                #endif
-                #if os(iOS)
-                    BrowserAddressBar(
-                        url: $session.urlText,
-                        showHomeTooltip: $showHomeTooltip,
-                        homeTooltipMessage: homeTooltipMessage,
-                        onHomeTooltipAutoDismiss: { dismissHomeTooltip() },
-                        onGo: {
-                            TelemetryDeck.signal(
-                                "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
-                            hideKeyboard()
-                            performGopherRequest()
-                        }
-                    )
-                #else
-                    macOSToolbarView(
-                        url: $session.urlText,
-                        isURLFocused: $isURLFocused,
-                        homeURL: homeURL,
-                        shareThroughProxy: shareThroughProxy,
-                        backwardStack: session.backwardStack,
-                        canGoBack: session.canGoBack,
-                        forwardStack: session.forwardStack,
-                        currentHost: currentHost,
-                        showAddBookmark: $showAddBookmark,
-                        showBookmarks: $showBookmarks,
-                        showPreferences: $showPreferences,
-                        onGo: {
-                            TelemetryDeck.signal(
-                                "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
-                            performGopherRequest()
-                        },
-                        onHome: {
-                            handleHomeTap()
-                        },
-                        onBack: { goBack() },
-                        onForward: { goForward() },
-                        showHomeTooltip: $showHomeTooltip,
-                        homeTooltipMessage: homeTooltipMessage,
-                        onHomeTooltipAutoDismiss: { dismissHomeTooltip() }
-                    )
-                #endif
             }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            // On iPhone the browser is the root screen, so there is nothing to go back to.
-            .navigationBarBackButtonHidden(horizontalSizeClass == .compact)
-            .toolbar {
-                BrowserToolbar(
-                    shareURL: shareURL,
-                    canGoBack: session.canGoBack,
-                    canGoForward: !session.forwardStack.isEmpty,
-                    canBookmark: !currentHost.isEmpty,
-                    canFind: !session.items.isEmpty,
-                    onBack: { goBack() },
-                    onForward: { goForward() },
-                    onHome: { handleHomeTap() },
-                    onAddBookmark: { showAddBookmark = true },
-                    onShowBookmarks: { showBookmarks = true },
-                    onFind: { showFindInPage = true },
-                    onShowPreferences: { showPreferences = true }
-                )
+            if !hasFinishedFirstRunTips && !showHomeTooltip {
+                withAnimation(.spring()) {
+                    showHomeTooltip = true
+                }
+            }
+            #if os(OSX)
+            guard keyMonitor == nil else { return }
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard isActive else { return event }
+                // Command+F for Find in Page
+                if event.modifierFlags.contains(.command) && !event.modifierFlags.contains(.option) && event.charactersIgnoringModifiers == "f" {
+                    if !session.items.isEmpty {
+                        showFindInPage = true
+                    }
+                    return nil
+                }
+                // Option+Command+F for URL focus
+                if event.modifierFlags.contains([.option, .command]) && event.charactersIgnoringModifiers == "f" {
+                    isURLFocused = true
+                    return nil
+                }
+                // Escape to dismiss find bar or unfocus URL
+                if event.keyCode == 53 {
+                    if showFindInPage {
+                        showFindInPage = false
+                        session.findText = ""
+                    } else {
+                        isURLFocused = false
+                    }
+                    return nil
+                }
+                return event
             }
             #endif
         }
+        #if os(macOS)
+        .onDisappear {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+        }
+        #endif
+        .background {
+            // Hidden button for Command+F keyboard shortcut on iOS
+            if isActive { Button("") {
+                if !session.items.isEmpty {
+                    showFindInPage = true
+                }
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .hidden() }
+        }
+    }
+
+    // The compiler can't check all of this as one expression, so it is in layers.
+    private var requestedPage: some View {
+        pageStack {
+            page
+        }
+        #if !os(Linux)
+        .modifier(PageSheets(
+            session: session, isExporting: $isExporting, offersNotifications: $offersNotifications,
+            problem: $problem))
+        .onChange(of: session.request?.id, initial: true) {
+            guard let request = session.takeRequest() else { return }
+            // A link or notification can arrive while a sheet covers the page.
+            showBookmarks = false
+            showPreferences = false
+            showAddBookmark = false
+            tabs?.isListShown = false
+            open(request.location, from: request.source)
+        }
+        .onChange(of: session.files) { _, files in
+            if let file = files.last { following.markRead(file.location) }
+        }
+        // Touching either page makes it the active one.
+        #if os(visionOS)
+        .simultaneousGesture(TapGesture().onEnded { activate() }, isEnabled: isSplit)
+        #else
+        .gesture(TouchRecognizer(isEnabled: isSplit, action: activate))
+        #endif
+        #endif
         .onChange(of: selectedNode) { _, newValue in
             if let node = newValue {
                 selectedNode = nil
@@ -339,6 +268,10 @@ struct BrowserView: View {
                 }
             }
         }
+    }
+
+    private var pageWithSearch: some View {
+        requestedPage
         .sheet(isPresented: $showSearchInput, onDismiss: {
             // Reset contexts so tapping the same item or deep-link works again
             self.selectedSearchItem = nil
@@ -387,6 +320,7 @@ struct BrowserView: View {
         .sheet(item: $sessionNode) { node in
             if let item = node.item { SessionInfoView(item: item) }
         }
+        #if os(Linux)
         .sheet(item: $sidebarFile) { node in
             if let item = node.item {
                 VStack {
@@ -397,11 +331,10 @@ struct BrowserView: View {
                     FileView(item: item)
                 }
                 .padding()
-                #if !os(iOS)
                 .frame(minWidth: 480, minHeight: 360)
-                #endif
             }
         }
+        #endif
         .onChange(of: session.searchContext) { _, newValue in
             if newValue != nil {
                 searchText = ""
@@ -409,10 +342,16 @@ struct BrowserView: View {
                 showSearchInput = true
             }
         }
+        #if os(Linux)
         .onOpenURL { gopherURL in
             self.session.urlText = gopherURL.absoluteString
             performGopherRequest()
         }
+        #endif
+    }
+
+    private var pageWithLibrary: some View {
+        pageWithSearch
         .sheet(
             isPresented: $showPreferences,
             onDismiss: {
@@ -431,15 +370,7 @@ struct BrowserView: View {
                 SettingsView(homeURL: $homeURL, homeURLString: $homeURLString)
             #endif
         }
-        .sheet(isPresented: $showBookmarks) {
-            BookmarksHistoryView { host, port, selector in
-                performGopherRequest(host: host, port: port, selector: selector)
-            }
-            #if os(iOS)
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.automatic)
-            #endif
-        }
+        .sheet(isPresented: $showBookmarks) { library }
         .sheet(isPresented: $showAddBookmark) {
             AddBookmarkView(
                 host: currentHost,
@@ -451,62 +382,24 @@ struct BrowserView: View {
             .presentationDragIndicator(.automatic)
             #endif
         }
-        .onAppear {
-            session.hosts = hosts
-            applyScreenshotLaunchStateIfNeeded()
-            if !LaunchConfiguration.isUITesting && !didLoadInitialHome {
-                didLoadInitialHome = true
-                if session.currentLocation == nil && !session.isLoading {
-                    completeFirstRunExperience()
-                    session.urlText = homeURL.absoluteString
-                    performGopherRequest(clearForward: false)
-                }
-            }
-            if !hasFinishedFirstRunTips && !showHomeTooltip {
-                withAnimation(.spring()) {
-                    showHomeTooltip = true
-                }
-            }
-            #if os(OSX)
-            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                // Command+F for Find in Page
-                if event.modifierFlags.contains(.command) && !event.modifierFlags.contains(.option) && event.charactersIgnoringModifiers == "f" {
-                    if !session.items.isEmpty {
-                        showFindInPage = true
-                    }
-                    return nil
-                }
-                // Option+Command+F for URL focus
-                if event.modifierFlags.contains([.option, .command]) && event.charactersIgnoringModifiers == "f" {
-                    isURLFocused = true
-                    return nil
-                }
-                // Escape to dismiss find bar or unfocus URL
-                if event.keyCode == 53 {
-                    if showFindInPage {
-                        showFindInPage = false
-                        session.findText = ""
-                    } else {
-                        isURLFocused = false
-                    }
-                    return nil
-                }
-                return event
-            }
-            #endif
-        }
-        .background {
-            // Hidden button for Command+F keyboard shortcut on iOS
-            Button("") {
-                if !session.items.isEmpty {
-                    showFindInPage = true
-                }
-            }
-            .keyboardShortcut("f", modifiers: .command)
-            .hidden()
-        }
     }
-    
+
+    private var library: some View {
+        #if os(Linux)
+        BookmarksHistoryView { host, port, selector in
+            performGopherRequest(host: host, port: port, selector: selector)
+        }
+        #else
+        BookmarksHistoryView(
+            onSelectItem: { performGopherRequest(host: $0, port: $1, selector: $2) },
+            onOpen: { open($0, from: $1) })
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.automatic)
+        #endif
+        #endif
+    }
+
     private func goBack() {
         Task {
             let succeeded = await session.goBack()
@@ -561,15 +454,425 @@ struct BrowserView: View {
         case .info, .error:
             break
         case .directory:
-            performGopherRequest(host: item.host, port: item.port, selector: item.selector)
+            open(item.location)
         case .search:
             session.searchContext = SearchContext(host: item.host, port: item.port, selector: item.selector)
         case .nameserver, .telnet, .tn3270Session:
             sessionNode = GopherNode(host: item.host, port: item.port, selector: item.selector, item: item)
         default:
+            #if os(Linux)
             sidebarFile = GopherNode(host: item.host, port: item.port, selector: item.selector, item: item)
+            #else
+            session.files = [OpenFile(location: item.location, title: item.message)]
+            #endif
         }
     }
+
+    @ViewBuilder
+    private var page: some View {
+        VStack(spacing: 0) {
+            #if !os(Linux)
+            if let tabs, canSplit, tabs.tabs.count > 1, !isSplit {
+                TabStrip(tabs: tabs)
+            }
+            if isSplit {
+                // Marks the page that the toolbar and the library act on.
+                Rectangle()
+                    .fill(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear))
+                    .frame(height: 2)
+            }
+            #endif
+            if let date = session.savedCopyDate {
+                SavedCopyBar(date: date) { performGopherRequest(clearForward: false) }
+            }
+            #if os(Linux)
+            pageContent
+            #else
+            ZStack {
+                let file = isSplit ? session.files.last : nil
+                pageContent
+                    .opacity(file == nil ? 1 : 0)
+                    .allowsHitTesting(file == nil)
+                    .accessibilityHidden(file != nil)
+                if let file { FileView(file).id(file) }
+            }
+            #endif
+            addressBar
+        }
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        // On iPhone the browser is the root screen, so there is nothing to go back to.
+        .navigationBarBackButtonHidden(horizontalSizeClass == .compact)
+        .toolbar { if showsToolbar { browserToolbar } }
+        #endif
+    }
+
+    @ViewBuilder
+    private var pageContent: some View {
+        VStack(spacing: 0) {
+            if session.isLoading && session.items.isEmpty {
+                BrowserLoadingState()
+            } else if let errorMessage = session.errorMessage, session.items.isEmpty {
+                BrowserErrorState(message: errorMessage) {
+                    performGopherRequest(clearForward: false)
+                }
+            } else if session.items.count >= 1 {
+                pageRows
+            } else {
+                ContentUnavailableView {
+                    Label("Your Gopher Home", systemImage: "house")
+                } description: {
+                    Text("Open your homepage or enter a Gopher address below.")
+                } actions: {
+                    Button("Open Home", action: handleHomeTap)
+                        .buttonStyle(.borderedProminent)
+                        .foregroundStyle(crtMode ? .black : .white)
+                }
+            }
+        }
+        #if !os(Linux)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            if crtMode { CRTTheme.screenBackground.ignoresSafeArea() }
+        }
+        // ContentView's crtEffect draws these on Linux.
+        .overlay {
+            if crtMode {
+                if crtScanlines {
+                    ScanlineOverlay().allowsHitTesting(false)
+                }
+                if crtVignette {
+                    CRTVignette().allowsHitTesting(false)
+                }
+            }
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var addressBar: some View {
+        #if os(iOS)
+            BrowserAddressBar(
+                url: $session.urlText,
+                showHomeTooltip: $showHomeTooltip,
+                homeTooltipMessage: homeTooltipMessage,
+                onHomeTooltipAutoDismiss: { dismissHomeTooltip() },
+                onGo: {
+                    TelemetryDeck.signal(
+                        "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
+                    hideKeyboard()
+                    performGopherRequest()
+                }
+            )
+        #elseif os(Linux)
+            // OmniKit's own toolbar, which has no tabs or page menu.
+            macOSToolbarView(
+                url: $session.urlText,
+                isURLFocused: $isURLFocused,
+                homeURL: homeURL,
+                shareThroughProxy: shareThroughProxy,
+                backwardStack: session.backwardStack,
+                canGoBack: session.canGoBack,
+                forwardStack: session.forwardStack,
+                currentHost: currentHost,
+                showAddBookmark: $showAddBookmark,
+                showBookmarks: $showBookmarks,
+                showPreferences: $showPreferences,
+                onGo: {
+                    TelemetryDeck.signal(
+                        "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
+                    performGopherRequest()
+                },
+                onHome: { handleHomeTap() },
+                onBack: { goBack() },
+                onForward: { goForward() },
+                showHomeTooltip: $showHomeTooltip,
+                homeTooltipMessage: homeTooltipMessage,
+                onHomeTooltipAutoDismiss: { dismissHomeTooltip() }
+            )
+        #else
+            macOSToolbarView(
+                url: $session.urlText,
+                isURLFocused: $isURLFocused,
+                homeURL: homeURL,
+                shareThroughProxy: shareThroughProxy,
+                backwardStack: session.backwardStack,
+                canGoBack: session.canGoBack,
+                forwardStack: session.forwardStack,
+                currentHost: currentHost,
+                showAddBookmark: $showAddBookmark,
+                showBookmarks: $showBookmarks,
+                showPreferences: $showPreferences,
+                onShowTabs: { tabs?.isListShown = true },
+                tabCount: tabs?.tabs.count ?? 1,
+                isActive: isActive,
+                pageMenu: AnyView(pageMenu),
+                onGo: {
+                    TelemetryDeck.signal(
+                        "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
+                    performGopherRequest()
+                },
+                onHome: {
+                    handleHomeTap()
+                },
+                onBack: { goBack() },
+                onForward: { goForward() },
+                showHomeTooltip: $showHomeTooltip,
+                homeTooltipMessage: homeTooltipMessage,
+                onHomeTooltipAutoDismiss: { dismissHomeTooltip() }
+            )
+        #endif
+    }
+
+    #if os(iOS)
+    private var browserToolbar: some ToolbarContent {
+        BrowserToolbar(
+            tabCount: tabs?.tabs.count ?? 1,
+            canGoBack: session.canGoBack,
+            canGoForward: !session.forwardStack.isEmpty,
+            onBack: { goBack() },
+            onForward: { goForward() },
+            onHome: { handleHomeTap() },
+            onShowBookmarks: { showBookmarks = true },
+            onShowTabs: { tabs?.isListShown = true }
+        ) {
+            pageMenu
+            ShareLink(item: shareURL) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            Divider()
+            Button("Settings", systemImage: "gear") { showPreferences = true }
+                .accessibilityIdentifier("settings-button")
+        }
+    }
+    #endif
+
+    private var pageRows: some View {
+        ScrollViewReader { proxy in
+            List {
+                ForEach(Array(session.items.enumerated()), id: \.offset) { idx, item in
+                    GopherItemRow(
+                        item: item,
+                        linkColor: effectiveLinkColor,
+                        textColor: effectiveTextColor,
+                        crtMode: crtMode,
+                        index: idx,
+                        layout: session.layout,
+                        availableWidth: listWidth,
+                        openDirectory: { item in
+                            performGopherRequest(
+                                host: item.host, port: item.port,
+                                selector: item.selector)
+                            #if canImport(UIKit)
+                                hideKeyboard()
+                            #endif
+                        },
+                        openSearch: { _ in
+                            #if canImport(UIKit)
+                                hideKeyboard()
+                            #endif
+                            self.selectedSearchItem = idx
+                            self.showSearchInput = true
+                        },
+                        openExternalURL: { openLink($0) },
+                        openSession: { open($0) },
+                        openFile: { item in
+                            #if !os(Linux)
+                            activate()
+                            #endif
+                            open(item)
+                        }
+                    )
+                    .id(idx)
+                    .listRowBackground(rowBackgroundColor(for: idx))
+                    #if os(Linux)
+                    .onAppear { session.rowAppeared(idx) }
+                    #else
+                    // Rows also appear under the bars, so go by where they are. Measuring the row
+                    // itself would make the list forget its insets and separators.
+                    .background {
+                        Color.clear.onGeometryChange(for: Bool.self) {
+                            $0.frame(in: .global).midY > listTop
+                        } action: { isBelowTop in
+                            if isBelowTop { session.rowAppeared(idx) } else { session.rowDisappeared(idx) }
+                        }
+                    }
+                    #endif
+                    .onDisappear { session.rowDisappeared(idx) }
+                    #if !os(Linux)
+                    .contextMenu { linkMenu(for: item) }
+                    #endif
+                }
+            }
+            .listStyle(.plain)
+            #if !os(Linux)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listTop = $0 }
+            // iPhone Duo has no status bar above the page, so keep the first
+            // line away from the rounded corners.
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
+            .contentMargins(.top, max(0, 16 - topInset), for: .scrollContent)
+            #endif
+            .environment(\.defaultMinListRowHeight, 0)
+            .scrollContentBackground(crtMode ? .hidden : .automatic)
+            .background(crtMode ? Color.clear : Color.clear)
+            .clipShape(.rect(cornerRadius: 10))
+            .background { FirstAppearance { session.restoreScrollPosition() } }
+            .onChange(of: session.scrollTarget) { _, target in
+                // Asking for the first row at the bottom goes to the very top, with its margin.
+                if let target { proxy.scrollTo(target.row, anchor: target.row == 0 ? .bottom : .top) }
+            }
+            #if !os(Linux)
+            .refreshable {
+                if let location = session.currentLocation {
+                    await session.load(location, clearForward: false)
+                }
+            }
+            #endif
+            .onChange(of: selectedSearchItem) { _, newValue in
+                if newValue != nil {
+                    self.showSearchInput = true
+                }
+            }
+            .onChange(of: session.currentFindIndex) { _, newIndex in
+                if !session.findMatches.isEmpty && newIndex < session.findMatches.count {
+                    withAnimation {
+                        proxy.scrollTo(session.findMatches[newIndex], anchor: .center)
+                    }
+                }
+            }
+            .onChange(of: session.findText) { _, _ in
+                session.currentFindIndex = 0
+                if !session.findMatches.isEmpty {
+                    withAnimation {
+                        proxy.scrollTo(session.findMatches[0], anchor: .center)
+                    }
+                }
+            }
+            .safeAreaInset(edge: .top) {
+                if showFindInPage {
+                    FindInPageBar(
+                        findText: $session.findText,
+                        currentIndex: $session.currentFindIndex,
+                        totalMatches: session.findMatches.count,
+                        isFocused: $isFindFocused,
+                        onDismiss: {
+                            showFindInPage = false
+                            session.findText = ""
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pageStack<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        #if os(Linux)
+        NavigationStack { content() }
+        #else
+        if isSplit {
+            // A stack here would show files on top of both pages.
+            content()
+        } else {
+            NavigationStack(path: Bindable(session).files) {
+                content()
+                    .navigationDestination(for: OpenFile.self) { FileView($0) }
+            }
+        }
+        #endif
+    }
+
+    #if !os(Linux)
+    /// Whether another page is on screen next to this one.
+    private var isSplit: Bool { canSplit && tabs?.isSplit == true }
+
+    private func activate() {
+        if let tabID { tabs?.select(tabID) }
+    }
+
+    #if os(iOS)
+    // The bar belongs to the whole window, where two sets of the same buttons would confuse.
+    private var showsToolbar: Bool { isActive }
+    #endif
+
+    /// What someone can do with the page on screen.
+    @ViewBuilder
+    private var pageMenu: some View {
+        if let tabs {
+            Button("New Tab", systemImage: "plus.square.on.square") { tabs.newTab() }
+                .accessibilityIdentifier("menu-new-tab-button")
+            if tabs.isSplit {
+                Button("Close Side by Side", systemImage: "rectangle") { tabs.closeSplit() }
+                    .accessibilityIdentifier("close-split-button")
+            } else if canSplit {
+                Button("Side by Side", systemImage: "rectangle.split.2x1") { tabs.openBeside() }
+                    .accessibilityIdentifier("open-split-button")
+            }
+            Divider()
+        }
+        #if os(iOS)
+        // The bar has no room for this on iPhone.
+        Button("Add Bookmark", systemImage: "bookmark") { showAddBookmark = true }
+            .disabled(currentHost.isEmpty)
+            .accessibilityIdentifier("add-bookmark-button")
+        #endif
+        Button("Find in Page", systemImage: "doc.text.magnifyingglass") { showFindInPage = true }
+            .disabled(session.items.isEmpty)
+            .accessibilityIdentifier("find-in-page-button")
+        if let location = session.currentLocation, !session.items.isEmpty {
+            if following.isFollowing(location) {
+                Button("Stop Following", systemImage: "minus.circle") { following.unfollow(location) }
+                    .accessibilityIdentifier("unfollow-button")
+            } else {
+                Button("Follow This Page", systemImage: "dot.radiowaves.up.forward") { follow(location) }
+                    .accessibilityIdentifier("follow-button")
+            }
+            if pageStore.isKept(location) {
+                Button("Remove Offline Copy", systemImage: "trash") { pageStore.removeKept(location) }
+                    .accessibilityIdentifier("remove-offline-button")
+            } else {
+                Button("Keep Offline", systemImage: "arrow.down.circle") {
+                    do {
+                        try pageStore.keep(PageStore.menuData(session.items), for: location, title: location.title)
+                    } catch {
+                        problem = error.localizedDescription
+                    }
+                }
+                .accessibilityIdentifier("keep-offline-button")
+            }
+            Button("Export as Text\u{2026}", systemImage: "square.and.arrow.down") { isExporting = true }
+                .accessibilityIdentifier("export-text-button")
+        }
+    }
+
+    private func follow(_ location: GopherLocation) {
+        following.follow(location, title: location.title, content: PageContent(items: session.items))
+        PostNotifications.shared.scheduleCheck()
+        if !hasOfferedNotifications, !PostNotifications.shared.isEnabled, !LaunchConfiguration.isUITesting {
+            hasOfferedNotifications = true
+            offersNotifications = true
+        }
+    }
+
+    @ViewBuilder
+    private func linkMenu(for item: GopherItem) -> some View {
+        let isPage = ![.info, .error, .search, .telnet, .tn3270Session, .nameserver].contains(item.parsedItemType)
+            && !item.selector.hasPrefix("URL:")
+        if isPage {
+            if let tabs {
+                Button("Open in New Tab", systemImage: "plus.square.on.square") { tabs.newTab(item.location) }
+                if canSplit {
+                    Button("Open Side by Side", systemImage: "rectangle.split.2x1") {
+                        activate()
+                        tabs.openBeside(item.location)
+                    }
+                }
+            }
+            ShareLink("Share Link", item: item.location.shareURL(throughProxy: shareThroughProxy))
+        }
+    }
+    #endif
 
     private func openLink(_ url: URL) {
         if url.scheme?.lowercased() == "gopher" {
@@ -587,27 +890,33 @@ struct BrowserView: View {
             // Reload the exact page unless the address was edited.
             let current = session.currentLocation
             let isUnchanged = session.urlText == current?.displayString
-            open(isUnchanged ? current! : GopherLocation(session.urlText), clearForward: clearForward)
+            open(isUnchanged ? current! : .typed(session.urlText), clearForward: clearForward)
         } else {
             open(GopherLocation(host: host, port: port == -1 ? 70 : port, selector: selector, type: type),
                  clearForward: clearForward)
         }
     }
 
-    private func open(_ location: GopherLocation, clearForward: Bool = true) {
+    private func open(
+        _ location: GopherLocation, clearForward: Bool = true, from source: PageSource = .network
+    ) {
+        #if !os(Linux)
+        activate()
+        #endif
         guard location.type == "1" || location.type == "7" else {
-            var item = GopherItem(rawLine: "")
-            item.parsedItemType = GopherMenuParser.itemType(String(location.type))
-            item.message = location.selector.split(separator: "/").last.map(String.init) ?? location.host
-            item.host = location.host
-            item.port = location.port
-            item.selector = location.selector
+            let item = location.item()
             open(item)
+            #if !os(Linux)
+            if !session.files.isEmpty { session.files[0].source = source }
+            #endif
             return
         }
+        session.files = []
+        // Another tab may have added pages since this one last loaded.
+        session.hosts = hosts
 
         Task {
-            let succeeded = await session.load(location, clearForward: clearForward)
+            let succeeded = await session.load(location, clearForward: clearForward, from: source)
             syncSessionOutputs()
             if let errorMessage = session.errorMessage {
                 TelemetryDeck.signal(
@@ -615,7 +924,9 @@ struct BrowserView: View {
                     parameters: ["gopherURL": "\(session.urlText)", "errorMessage": errorMessage])
             } else if succeeded {
                 saveCurrentLocationToHistory()
-                scrollToTop.toggle()
+                #if !os(Linux)
+                following.markRead(location)
+                #endif
             }
         }
     }
@@ -647,7 +958,7 @@ struct BrowserView: View {
         guard let location = session.currentLocation, session.errorMessage == nil else { return }
 
         let historyItem = HistoryItem(
-            title: "\(location.host)\(location.selector)",
+            title: location.title,
             host: location.host,
             port: location.port,
             selector: location.selector
@@ -691,6 +1002,131 @@ struct BrowserView: View {
     }
 
 }
+
+/// Says that the page on screen is an older copy.
+private struct SavedCopyBar: View {
+    let date: Date
+    let reload: () -> Void
+
+    var body: some View {
+        HStack {
+            Text("Saved copy from \(date.formatted(date: .abbreviated, time: .shortened))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("saved-copy-label")
+            Spacer()
+            Button("Reload", action: reload)
+                .font(.caption)
+                .accessibilityIdentifier("reload-button")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+}
+
+/// Runs once for each new view, but not when the same view returns to the screen.
+private struct FirstAppearance: View {
+    let action: () -> Void
+    @State private var hasAppeared = false
+
+    var body: some View {
+        Color.clear.onAppear {
+            guard !hasAppeared else { return }
+            hasAppeared = true
+            action()
+        }
+    }
+}
+
+#if !os(Linux)
+/// Notices taps without taking them from the buttons and links below, unlike `TapGesture`.
+#if os(macOS)
+private struct TouchRecognizer: NSGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    func makeNSGestureRecognizer(context: Context) -> NSClickGestureRecognizer {
+        let recognizer = NSClickGestureRecognizer()
+        recognizer.delaysPrimaryMouseButtonEvents = false
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func updateNSGestureRecognizer(_ recognizer: NSClickGestureRecognizer, context: Context) {
+        recognizer.isEnabled = isEnabled
+    }
+
+    func handleNSGestureRecognizerAction(_ recognizer: NSClickGestureRecognizer, context: Context) { action() }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, NSGestureRecognizerDelegate {
+        func gestureRecognizer(
+            _ recognizer: NSGestureRecognizer, shouldRecognizeSimultaneouslyWith other: NSGestureRecognizer
+        ) -> Bool { true }
+    }
+}
+#elseif os(iOS)
+private struct TouchRecognizer: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
+        let recognizer = UITapGestureRecognizer()
+        recognizer.cancelsTouchesInView = false
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UITapGestureRecognizer, context: Context) {
+        recognizer.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UITapGestureRecognizer, context: Context) { action() }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(
+            _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool { true }
+    }
+}
+#endif
+
+/// Kept apart from the browser view, which is already as large as the compiler can check.
+private struct PageSheets: ViewModifier {
+    let session: BrowserSession
+    @Binding var isExporting: Bool
+    @Binding var offersNotifications: Bool
+    @Binding var problem: String?
+
+    private var location: GopherLocation { session.currentLocation ?? GopherLocation("") }
+
+    func body(content: Content) -> some View {
+        content
+            .fileExporter(
+                isPresented: $isExporting,
+                document: isExporting ? TextFile(text: PageExport.text(session.items, from: location)) : nil,
+                contentType: .plainText,
+                defaultFilename: PageExport.fileName(location.title)
+            ) { result in
+                if case .failure(let error) = result { problem = error.localizedDescription }
+            }
+            .alert("Notify You About New Posts?", isPresented: $offersNotifications) {
+                Button("Notify Me") { Task { _ = await PostNotifications.shared.setEnabled(true) } }
+                Button("Not Now", role: .cancel) {}
+            } message: {
+                Text("iGopherBrowser can check the pages you follow in the background. You can change this in Settings.")
+            }
+            .alert("Could Not Save", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK") {}
+            } message: {
+                Text(problem ?? "")
+            }
+    }
+}
+#endif
 
 /// Telnet sessions and phone books run in other apps, so say where to connect.
 struct SessionInfoView: View {
@@ -764,6 +1200,8 @@ struct BrowserErrorState: View {
             Button("Retry", action: retry)
                 .accessibilityIdentifier("retry-button")
         }
+        // Without this, the identifier replaces the one of the button.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("browser-error-state")
         Spacer()
     }
@@ -782,6 +1220,11 @@ struct macOSToolbarView: View {
     @Binding var showAddBookmark: Bool
     @Binding var showBookmarks: Bool
     @Binding var showPreferences: Bool
+    let onShowTabs: () -> Void
+    let tabCount: Int
+    /// Side by side, the keyboard works on one page only.
+    let isActive: Bool
+    let pageMenu: AnyView
     let onGo: () -> Void
     let onHome: () -> Void
     let onBack: () -> Void
@@ -791,14 +1234,21 @@ struct macOSToolbarView: View {
     let onHomeTooltipAutoDismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            navigationButtons
-            urlField
-            actionButtons
-            goButton
+        ViewThatFits(in: .horizontal) {
+            bar(isCompact: false)
+            bar(isCompact: true)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
+    }
+
+    private func bar(isCompact: Bool) -> some View {
+        HStack(spacing: 8) {
+            navigationButtons
+            urlField.frame(minWidth: isCompact ? 80 : 220)
+            actionButtons(isCompact: isCompact)
+            goButton.fixedSize()
+        }
     }
 
     @ViewBuilder
@@ -815,7 +1265,7 @@ struct macOSToolbarView: View {
                             .labelStyle(.iconOnly)
                     }
                     .liquidGlassInteractive()
-                    .keyboardShortcut("r", modifiers: [.command])
+                    .keyboardShortcut(isActive ? KeyboardShortcut("r") : nil)
                     .accessibilityIdentifier("home-button")
                 }
 
@@ -824,7 +1274,7 @@ struct macOSToolbarView: View {
                         .labelStyle(.iconOnly)
                 }
                 .liquidGlassInteractive()
-                .keyboardShortcut("[", modifiers: [.command])
+                .keyboardShortcut(isActive ? KeyboardShortcut("[") : nil)
                 .disabled(!canGoBack)
                 .accessibilityIdentifier("back-button")
 
@@ -833,7 +1283,7 @@ struct macOSToolbarView: View {
                         .labelStyle(.iconOnly)
                 }
                 .liquidGlassInteractive()
-                .keyboardShortcut("]", modifiers: [.command])
+                .keyboardShortcut(isActive ? KeyboardShortcut("]") : nil)
                 .disabled(forwardStack.isEmpty)
                 .accessibilityIdentifier("forward-button")
             }
@@ -842,7 +1292,7 @@ struct macOSToolbarView: View {
 
     @ViewBuilder
     private var urlField: some View {
-        TextField("Enter a URL", text: $url)
+        TextField("Search or enter an address", text: $url)
             .focused(isURLFocused)
             .padding(10)
             .liquidGlassBar()
@@ -850,33 +1300,63 @@ struct macOSToolbarView: View {
     }
 
     @ViewBuilder
-    private var actionButtons: some View {
+    private func actionButtons(isCompact: Bool) -> some View {
         LiquidGlassToolbar {
             HStack(spacing: 8) {
-                Button(action: { showAddBookmark = true }) {
-                    Label("Add Bookmark", systemImage: "bookmark.fill")
+                if !isCompact { libraryButtons }
+
+                Menu {
+                    pageMenu
+                    if isCompact {
+                        Divider()
+                        Button("Add Bookmark", systemImage: "bookmark") { showAddBookmark = true }
+                            .disabled(currentHost.isEmpty)
+                        Button("Bookmarks", systemImage: "book") { showBookmarks = true }
+                        Button("Tabs (\(tabCount))", systemImage: "square.on.square", action: onShowTabs)
+                        ShareLink(item: shareURL)
+                    }
+                } label: {
+                    Label("More", systemImage: "ellipsis")
                         .labelStyle(.iconOnly)
                 }
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .liquidGlassInteractive()
-                .disabled(currentHost.isEmpty)
-                .accessibilityIdentifier("add-bookmark-button")
-
-                Button(action: { showBookmarks = true }) {
-                    Label("Bookmarks", systemImage: "book")
-                        .labelStyle(.iconOnly)
-                }
-                .liquidGlassInteractive()
-                .accessibilityIdentifier("bookmarks-history-button")
-
-                shareLink
+                .accessibilityIdentifier("browser-menu-button")
             }
         }
     }
 
     @ViewBuilder
-    private var shareLink: some View {
-        let shareURL = GopherLocation(url).shareURL(throughProxy: shareThroughProxy)
+    private var libraryButtons: some View {
+        Button(action: { showAddBookmark = true }) {
+            Label("Add Bookmark", systemImage: "bookmark.fill")
+                .labelStyle(.iconOnly)
+        }
+        .liquidGlassInteractive()
+        .disabled(currentHost.isEmpty)
+        .accessibilityIdentifier("add-bookmark-button")
 
+        Button(action: { showBookmarks = true }) {
+            Label("Bookmarks", systemImage: "book")
+                .labelStyle(.iconOnly)
+        }
+        .liquidGlassInteractive()
+        .accessibilityIdentifier("bookmarks-history-button")
+
+        Button(action: onShowTabs) {
+            Label("Tabs (\(tabCount))", systemImage: "square.on.square")
+                .labelStyle(.iconOnly)
+        }
+        .liquidGlassInteractive()
+        .accessibilityIdentifier("tabs-button")
+
+        shareLink
+    }
+
+    private var shareURL: URL { GopherLocation(url).shareURL(throughProxy: shareThroughProxy) }
+
+    private var shareLink: some View {
         ShareLink(item: shareURL) {
             Label("Share", systemImage: "square.and.arrow.up")
                 .labelStyle(.iconOnly)
@@ -888,7 +1368,7 @@ struct macOSToolbarView: View {
     private var goButton: some View {
         Button("Go", action: onGo)
             .buttonStyle(.liquidGlass)
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(isActive ? .defaultAction : nil)
             .accessibilityIdentifier("go-button")
     }
 }

@@ -34,7 +34,7 @@ let package = Package(
     ],
     dependencies: [
         omniKit,
-        .package(url: "https://github.com/navanchauhan/swift-gopher.git", revision: "6026f224b3e371042daae64ffcf45a3edd11e39b"),
+        .package(url: "https://github.com/navanchauhan/swift-gopher.git", revision: "de97d51b2ce4fb32977c0286b59c84c18356cddd"),
         .package(url: "https://github.com/apple/swift-nio.git", "2.69.0"..<"2.84.0"),
         .package(url: "https://github.com/apple/swift-collections.git", "1.0.0"..<"1.3.0"),
     ],

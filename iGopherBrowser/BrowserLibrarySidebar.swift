@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftData
 import SwiftUI
 
@@ -9,12 +10,15 @@ struct BrowserLibrarySidebar: View {
     @State private var recentVisits: [HistoryItem] = []
 
     var onSelect: (GopherNode) -> Void
+    var onOpen: (GopherLocation, PageSource) -> Void
+    @State private var following = FollowingStore.shared
+    @State private var pageStore = PageStore.shared
 
     var body: some View {
         List {
             Section("Bookmarks") {
                 if bookmarks.isEmpty {
-                    Text("Save a page with the bookmark button.")
+                    Text("Choose More > Add Bookmark to save a page.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -35,6 +39,29 @@ struct BrowserLibrarySidebar: View {
                         }
                     }
                     .accessibilityIdentifier("sidebar-bookmark-row")
+                }
+            }
+
+            if !following.pages.isEmpty {
+                Section("Following") {
+                    FollowedPagesRows { onOpen($0, .network) }
+                }
+            }
+
+            if !pageStore.kept.isEmpty {
+                Section("Offline") {
+                    ForEach(pageStore.kept.prefix(10)) { page in
+                        Button { onOpen(page.location, .kept) } label: {
+                            Label {
+                                Text(page.title)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+                            } icon: {
+                                Image(systemName: "arrow.down.circle")
+                            }
+                        }
+                        .accessibilityIdentifier("sidebar-kept-row")
+                    }
                 }
             }
 
@@ -64,6 +91,7 @@ struct BrowserLibrarySidebar: View {
             recentVisits = HistoryItem.recentUniqueVisits(from: visits, limit: 10)
         }
         .listStyle(.sidebar)
+        .refreshable { await following.check() }
         .accessibilityIdentifier("library-sidebar")
         .navigationTitle("Library")
         .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 340)
@@ -73,3 +101,4 @@ struct BrowserLibrarySidebar: View {
         onSelect(GopherNode(host: host, port: port, selector: selector, item: nil))
     }
 }
+#endif

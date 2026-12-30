@@ -17,7 +17,7 @@ struct GopherTransportTests {
         }
     }
 
-    enum Response: CaseIterable, Sendable { case complete, reset, stall, cancel, shutdown, tooLarge }
+    enum Response: CaseIterable, Sendable { case complete, reset, stall, idle, cancel, shutdown, tooLarge }
 
     @Test(arguments: Response.allCases)
     func download(_ response: Response) async throws {
@@ -29,7 +29,8 @@ struct GopherTransportTests {
             try await client.sendRawRequest(
                 to: "127.0.0.1", port: server.port, message: "/file\r\n",
                 maximumBytes: response == .tooLarge ? 3 : 64,
-                timeout: response == .stall ? .milliseconds(500) : .seconds(5)
+                timeout: response == .stall ? .milliseconds(500) : response == .idle ? nil : .seconds(5),
+                idleTimeout: response == .idle ? .milliseconds(500) : .seconds(5)
             )
         }
         // The peer blocks on socket calls. Run it off Swift's cooperative threads so that
@@ -52,7 +53,7 @@ struct GopherTransportTests {
             await #expect(throws: CancellationError.self) { try await transfer.value }
         case .reset:
             await #expect(throws: GopherNetworkError.interrupted) { try await transfer.value }
-        case .stall:
+        case .stall, .idle:
             await #expect(throws: GopherNetworkError.timedOut) { try await transfer.value }
         case .tooLarge:
             await #expect(throws: GopherNetworkError.tooLarge(3)) { try await transfer.value }
@@ -121,7 +122,7 @@ private final class LoopbackSocket: Sendable {
             var reset = linger(l_onoff: 1, l_linger: 0)
             let length = socklen_t(MemoryLayout<linger>.size)
             try #require(setsockopt(connection, SOL_SOCKET, SO_LINGER, &reset, length) == 0)
-        case .stall, .cancel, .shutdown, .tooLarge:
+        case .stall, .idle, .cancel, .shutdown, .tooLarge:
             if case .cancel = response { cancel() }
             if case .shutdown = response { cancel() }
             try waitForData(connection)

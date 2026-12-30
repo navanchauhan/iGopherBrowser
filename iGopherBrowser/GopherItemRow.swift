@@ -18,6 +18,7 @@ struct GopherItemRow: View {
     let openSearch: (GopherItem) -> Void
     let openExternalURL: (URL) -> Void
     let openSession: (GopherItem) -> Void
+    var openFile: (GopherItem) -> Void = { _ in }
 
     #if !os(Linux)
     @Environment(\.displayScale) private var displayScale
@@ -43,7 +44,7 @@ struct GopherItemRow: View {
         row
             #if !os(Linux)
             // The system's own row margins are zero beside the sidebar on iPhone Duo.
-            .listRowInsets(.horizontal, margin)
+            .rowInsets(.horizontal, margin)
             #endif
     }
 
@@ -56,7 +57,7 @@ struct GopherItemRow: View {
                 .shadow(color: crtMode ? textColor.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
                 .listRowSeparator(.hidden)
                 #if !os(Linux)
-                .listRowInsets(.vertical, 0)
+                .rowInsets(.vertical, 0)
                 #endif
                 .accessibilityIdentifier("gopher-info-row")
         case .error:
@@ -69,10 +70,8 @@ struct GopherItemRow: View {
             rowButton(systemImage: "magnifyingglass") { openSearch(item) }
                 .accessibilityIdentifier("gopher-search-row")
         case .text:
-            NavigationLink(destination: FileView(item: item)) {
-                rowLabel(systemImage: "doc.plaintext", title: item.message, color: linkColor)
-            }
-            .accessibilityIdentifier("gopher-text-row")
+            fileLink(systemImage: "doc.plaintext")
+                .accessibilityIdentifier("gopher-text-row")
         case .nameserver, .telnet, .tn3270Session:
             rowButton(systemImage: "terminal") { openSession(item) }
                 .accessibilityIdentifier("gopher-session-row")
@@ -81,10 +80,8 @@ struct GopherItemRow: View {
                 rowButton(systemImage: "link") { openExternalURL(url) }
                     .accessibilityIdentifier("gopher-external-link-row")
             } else {
-                NavigationLink(destination: FileView(item: item)) {
-                    rowLabel(systemImage: itemToImageType(item), title: item.message, color: linkColor)
-                }
-                .accessibilityIdentifier("gopher-file-row")
+                fileLink(systemImage: itemToImageType(item))
+                    .accessibilityIdentifier("gopher-file-row")
             }
         }
     }
@@ -112,6 +109,16 @@ struct GopherItemRow: View {
                 .frame(maxWidth: .infinity, minHeight: grid.rowHeight(size: size, solid: false),
                        alignment: .leading)
         }
+        #endif
+    }
+
+    private func fileLink(systemImage: String) -> some View {
+        #if os(Linux)
+        NavigationLink(destination: FileView(item: item)) {
+            rowLabel(systemImage: systemImage, title: item.message, color: linkColor)
+        }
+        #else
+        rowButton(systemImage: systemImage) { openFile(item) }
         #endif
     }
 
@@ -149,7 +156,7 @@ struct GopherItemRow: View {
     @ViewBuilder
     private func linkTitle(_ title: String) -> some View {
         if GopherPageLayout.isAligned(title) {
-            // The icon, its gap and a file row's arrow take about three characters.
+            // The icon and its gap take about three characters.
             let room = TextGrid(width: grid.width - linkSize * 3, scale: displayScale, textScale: textScale)
             let size = min(linkSize, max(room.size(columns: layout.linkColumns), 11 * textScale))
             Text(TextGrid.aligned(title, size: size))
@@ -160,3 +167,17 @@ struct GopherItemRow: View {
     }
     #endif
 }
+
+#if !os(Linux)
+private extension View {
+    /// Row insets for some edges only. visionOS before 26 keeps the system's margins.
+    @ViewBuilder
+    func rowInsets(_ edges: Edge.Set, _ length: CGFloat) -> some View {
+        #if os(visionOS)
+        if #available(visionOS 26.0, *) { listRowInsets(edges, length) } else { self }
+        #else
+        listRowInsets(edges, length)
+        #endif
+    }
+}
+#endif

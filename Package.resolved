@@ -1,5 +1,5 @@
 {
-  "originHash" : "0c38015a4e10b8e950fc1c247afa51183701b8c0c8b1e3b50be9b73fe4c03e12",
+  "originHash" : "33b4308e33d17781e4a78be8a6c8bc5598488f094e176148688a9058e06b0c8b",
   "pins" : [
     {
       "identity" : "swift-atomics",
@@ -24,7 +24,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/navanchauhan/swift-gopher.git",
       "state" : {
-        "revision" : "6026f224b3e371042daae64ffcf45a3edd11e39b"
+        "revision" : "de97d51b2ce4fb32977c0286b59c84c18356cddd"
       }
     },
     {

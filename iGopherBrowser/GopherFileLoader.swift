@@ -5,7 +5,6 @@
 
 import Foundation
 import GopherHelpers
-import SwiftGopherClient
 
 enum GopherFileError: LocalizedError, Equatable {
     case empty, binaryText, incomplete(String), server(String), directoryDestination, writeFailed
@@ -107,10 +106,13 @@ struct GopherFileLoader {
     nonisolated static let textPreviewLimit = 256 * 1024
 
     func load(_ item: GopherItem) async throws -> LoadedGopherFile {
-        let data = try await LiveGopherFetcher.client.sendRawRequest(
-            to: item.host, port: item.port, message: "\(item.selector)\r\n"
-        )
+        let data = try await GopherNetwork.data(for: item.location, purpose: .file)
         try Task.checkCancellation()
+        return try await load(item, from: data)
+    }
+
+    /// Prepares data that is already here, such as a copy kept on this device.
+    func load(_ item: GopherItem, from data: Data) async throws -> LoadedGopherFile {
         let name = item.message
         let isText = item.parsedItemType == .text
         let file = try await Task.detached(priority: .userInitiated) {
@@ -182,8 +184,15 @@ struct GopherFileLoader {
         if preview.starts(with: [0xef, 0xbb, 0xbf]) { preview = preview.dropFirst(3) }
         let isDOSArt = GopherText.isDOSArt(preview)
         let separator: UInt8 = preview.contains(10) ? 10 : 13
-        return preview.split(separator: separator, omittingEmptySubsequences: false).map { line in
-            GopherText.clean(GopherText.decode(line.last == 13 ? line.dropLast() : line, isDOSArt: isDOSArt))
+        let lines = preview.split(separator: separator, omittingEmptySubsequences: false).map { line in
+            GopherText.decode(line.last == 13 ? line.dropLast() : line, isDOSArt: isDOSArt)
+        }
+        // Some links call a menu a text file. Show its words without the addresses.
+        let isMenu = lines.contains { !$0.isEmpty } && lines.allSatisfy { line in
+            line.isEmpty || line == "." || line.filter { $0 == "\t" }.count >= 3
+        }
+        return lines.map { line in
+            GopherText.clean(isMenu ? String(line.prefix(while: { $0 != "\t" }).dropFirst()) : line)
         }
     }
 

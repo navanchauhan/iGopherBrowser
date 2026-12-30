@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import GopherHelpers
 
 struct GopherLocation: Hashable, Identifiable, Sendable {
     let host: String
@@ -16,6 +17,18 @@ struct GopherLocation: Hashable, Identifiable, Sendable {
     var id: String { displayString }
 
     var isRoot: Bool { selector.isEmpty || selector == "/" }
+
+    /// The same for every address of a page, for finding its stored copy.
+    var storageKey: String { "\(type)\t\(host.lowercased())\t\(port)\t\(isRoot ? "" : selector)" }
+
+    /// A short name for tabs, history and saved pages.
+    var title: String {
+        if let tab = selector.firstIndex(of: "\t") {
+            let words = selector[selector.index(after: tab)...]
+            return self == Self.search(for: String(words)) ? "Search: \(words)" : "\(host): \(words)"
+        }
+        return isRoot ? host : "\(host)\(selector.hasPrefix("/") ? "" : "/")\(selector)"
+    }
 
     /// What the server receives. A search on an empty selector sends only the words.
     var request: String { selector.hasPrefix("\t") ? String(selector.dropFirst()) : selector }
@@ -33,6 +46,24 @@ struct GopherLocation: Hashable, Identifiable, Sendable {
         let path = selector.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
         return URL(string: isRoot ? "gopher://\(server)/" : "gopher://\(server)/\(type)\(path)")
             ?? URL(string: "gopher://gopher.navan.dev/")!
+    }
+
+    /// Reads what someone typed in the address field: an address, or words to look up in
+    /// Veronica-2, the search engine for Gopher.
+    static func typed(_ input: String) -> GopherLocation {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return isSearch(text) ? search(for: text) : GopherLocation(text)
+    }
+
+    static func search(for words: String) -> GopherLocation {
+        GopherLocation(host: "gopher.floodgap.com", selector: "/v2/vs\t\(words)", type: "7")
+    }
+
+    private static func isSearch(_ text: String) -> Bool {
+        guard !text.isEmpty, !text.contains("://") else { return false }
+        if text.prefix(while: { $0 != "/" }).contains(where: \.isWhitespace) { return true }
+        // One word is a search unless something marks it as a server.
+        return !text.contains { ".:/".contains($0) } && text.lowercased() != "localhost"
     }
 
     func shareURL(throughProxy: Bool) -> URL {
@@ -87,7 +118,7 @@ struct GopherLocation: Hashable, Identifiable, Sendable {
         case "0"..."9": isURL || !(rest.first?.isNumber ?? false)
         case "h": standsAlone || rest.hasPrefix("URL:")
         case "g", "I": standsAlone || (isURL && isImageName(rest))
-        case "T", "s", "d": standsAlone
+        case "T", "s", "d", ";", "<", ":", "p", "P": standsAlone
         default: false
         }
         if hasType { return (type, unescaped(String(rest))) }
@@ -106,5 +137,24 @@ struct GopherLocation: Hashable, Identifiable, Sendable {
         text.addingPercentEncoding(
             withAllowedCharacters: CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
                 .union(CharacterSet(charactersIn: "%")).inverted) ?? text
+    }
+}
+
+extension GopherItem {
+    nonisolated var location: GopherLocation {
+        GopherLocation(host: host, port: port, selector: selector,
+                       type: fileTypeToGopherItem(fileType: parsedItemType).first ?? "1")
+    }
+}
+
+extension GopherLocation {
+    func item(title: String? = nil) -> GopherItem {
+        var item = GopherItem(rawLine: "")
+        item.parsedItemType = GopherMenuParser.itemType(String(type))
+        item.message = title ?? selector.split(separator: "/").last.map(String.init) ?? host
+        item.host = host
+        item.port = port
+        item.selector = selector
+        return item
     }
 }

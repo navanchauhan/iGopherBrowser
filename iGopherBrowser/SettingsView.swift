@@ -216,6 +216,19 @@ struct SettingsView: View {
                     Label("Retro Display", systemImage: "tv")
                 }
 
+                // Following section
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 8) {
+                        PostNotificationsToggle()
+                        Text(PostNotificationsToggle.explanation)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                } label: {
+                    Label("Following", systemImage: "dot.radiowaves.up.forward")
+                }
+
                 // Privacy section
                 GroupBox {
                     VStack(alignment: .leading, spacing: 8) {
@@ -296,6 +309,18 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            #if !os(Linux)
+            Section {
+                PostNotificationsToggle()
+                    .toggleStyle(.switch)
+            } header: {
+                Text("Following")
+            } footer: {
+                Text(PostNotificationsToggle.explanation)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            #endif
             Section(header: Text("UI Settings")) {
                 ColorPicker("Link Colour", selection: $linkColour)
                     .disabled(crtMode)

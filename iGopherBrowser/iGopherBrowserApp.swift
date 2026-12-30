@@ -22,7 +22,7 @@ private final class BrowserLifecycle: NSApplicationDelegate {
             forName: NSApplication.willTerminateNotification, object: nil, queue: nil
         ) { _ in
             MainActor.assumeIsolated {
-                LiveGopherFetcher.client.shutdown()
+                GopherNetwork.client.shutdown()
                 LoadedGopherFile.removeActivePreviews()
                 UserDefaults.standard.synchronize()
             }
@@ -55,6 +55,11 @@ struct iGopherBrowserApp: App {
             ContentView()
         }
         .modelContainer(sharedModelContainer)
+        #if os(iOS) || os(visionOS)
+        .backgroundTask(.appRefresh(PostNotifications.taskID)) {
+            await PostNotifications.shared.check()
+        }
+        #endif
         #if os(macOS)
         .commands {
             SidebarCommands()
@@ -96,6 +101,10 @@ struct iGopherBrowserApp: App {
             UserDefaults.standard.set(defaultColor.rawValue, forKey: "linkColour")
         }
 #endif
+
+        #if !os(Linux)
+        PostNotifications.shared.start()
+        #endif
 
         TelemetryDeck.signal("applicationDidFinishLaunching")
     }

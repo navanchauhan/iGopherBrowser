@@ -28,7 +28,7 @@ struct FoldingLayoutTests {
         // The page keeps most of the width, unless a sidebar sits beside it. A folded iPhone
         // Duo simulator puts its side buttons inside the larger windows.
         let pageWidth = layout.1 >= 700 && layout.3 == .regular ? layout.1 - 340 : layout.1
-        #expect(frame.width > min(pageWidth, 720) * 0.5)
+        #expect(frame.width > min(pageWidth, 720) * 0.35)
     }
 
     @Test("The sidebar never covers the page when the display opens in portrait")

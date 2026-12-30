@@ -13,11 +13,15 @@ import AppKit
 /// Central configuration for "What's New" content.
 struct WhatsNewConfig {
     /// Bump this identifier whenever a new round of features should be shown.
+    #if os(Linux)
     static let currentVersion = "2025.11-crt-mode"
+    static let subtitle = "Relive the glow of vintage terminals with the brand-new CRT Display Mode."
+    #else
+    static let currentVersion = "2026.12-tabs"
+    static let subtitle = "Tabs, offline pages, and news from the phlogs you follow."
+    #endif
 
     static let title = "What's New"
-    static let subtitle =
-        "Relive the glow of vintage terminals with the brand-new CRT Display Mode."
 }
 
 /// Describes a single entry in the What's New list.
@@ -56,7 +60,7 @@ struct WhatsNewView: View {
                 .padding(containerOuterPadding)
         }
         #if os(iOS)
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.large])
         #endif
     }
 
