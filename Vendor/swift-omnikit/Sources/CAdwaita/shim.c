@@ -7582,6 +7582,12 @@ static void omni_schedule_focus_widget(GtkWidget *widget) {
 
 static gboolean update_presented_sheet_dialog(OmniAdwApp *app, OmniAdwNode *modal) {
   if (!app || !app->modal_dialog || !modal || !modal->widget) return FALSE;
+  // Rebuilding the sheet renumbers its actions. A close ID from an earlier build
+  // can now belong to another control, such as a list row.
+  OmniModalSummary *summary = modal_summary_new(modal->widget);
+  int close_action_id = modal_close_action_id(summary);
+  app->modal_close_action_id = close_action_id > 0 ? close_action_id : modal_cancel_action_id(summary);
+  free_modal_summary(summary);
   wire_actions(modal->widget, app);
   gboolean fills_height = widget_contains_scrolled_window(modal->widget);
   if (fills_height && !ADW_IS_ALERT_DIALOG(app->modal_dialog)) {
