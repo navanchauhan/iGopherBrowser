@@ -63,10 +63,16 @@ struct GopherTransportTests {
                 timeout: response == .stall ? .milliseconds(500) : .seconds(5)
             )
         }
-        let peer = Task.detached {
-            try server.serve(response) {
-                if case .shutdown = response { client.shutdown() }
-                else { transfer.cancel() }
+        // The peer blocks on socket calls. Run it off Swift's cooperative threads so that
+        // parallel cases cannot starve the client they are waiting for.
+        async let peer: Void = withCheckedThrowingContinuation { continuation in
+            Thread.detachNewThread {
+                continuation.resume(with: Result {
+                    try server.serve(response) {
+                        if case .shutdown = response { client.shutdown() }
+                        else { transfer.cancel() }
+                    }
+                })
             }
         }
         switch response {
@@ -82,7 +88,19 @@ struct GopherTransportTests {
         case .tooLarge:
             await #expect(throws: GopherNetworkError.tooLarge(3)) { try await transfer.value }
         }
-        try await peer.value
+        try await peer
+    }
+
+    @Test func shutdownDoesNotWaitForAPendingConnection() async throws {
+        let client = LinuxGopherClient()
+        // TEST-NET-1 is reserved, so packets are dropped and the connection stays pending.
+        let transfer = Task {
+            try await client.sendRawRequest(to: "192.0.2.1", port: 70, message: "/\r\n")
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        let elapsed = ContinuousClock().measure { client.shutdown() }
+        #expect(elapsed < .seconds(2))
+        await #expect(throws: (any Error).self) { try await transfer.value }
     }
 }
 

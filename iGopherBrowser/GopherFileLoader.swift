@@ -167,19 +167,43 @@ struct GopherFileLoader {
         let complete: Bool
         switch type {
         case "png":
+            // Files can carry extra bytes after the end marker, so look for it instead of
+            // requiring it to be the very last thing in the response.
             complete = data.count >= 57 && data.dropFirst(12).prefix(4) == Data("IHDR".utf8)
-                && data.suffix(12) == Data([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130])
+                && data.range(of: Data([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]), options: .backwards) != nil
         case "bmp", "wav", "webp", "avi":
             let offset = type == "bmp" ? 2 : 4
             let size = data.dropFirst(offset).prefix(4).reversed().reduce(0) { ($0 << 8) | Int($1) }
             complete = data.count >= (type == "bmp" ? 26 : 12) && data.count >= size + (type == "bmp" ? 0 : 8)
-        case "gif": complete = data.count >= 14 && data.last == 0x3b
-        case "jpeg": complete = data.count > 4 && data.suffix(2) == Data([0xff, 0xd9])
+        case "gif":
+            // Servers may add padding, a line ending, or a Gopher terminator.
+            let padding: Set<UInt8> = [0, 10, 13, 26, 32, 46]
+            complete = data.count >= 14 && data.last(where: { !padding.contains($0) }) == 0x3b
+        case "jpeg": complete = jpegHasEndMarker(data)
         case "pdf": complete = data.suffix(1024).range(of: Data("%%EOF".utf8)) != nil
         case "zip", "docx":
             complete = data.count >= 22 && data.suffix(65557).range(of: Data([80, 75, 5, 6])) != nil
         default: return
         }
         guard complete else { throw GopherFileError.incomplete(type) }
+    }
+
+    // Skips the header segments first, because an embedded thumbnail has its own end marker.
+    private nonisolated static func jpegHasEndMarker(_ data: Data) -> Bool {
+        var index = data.startIndex + 2
+        while index + 3 < data.endIndex, data[index] == 0xff {
+            let marker = data[index + 1]
+            if marker == 0xff {
+                index += 1
+                continue
+            }
+            let length = Int(data[index + 2]) << 8 | Int(data[index + 3])
+            guard length >= 2, index + 2 + length <= data.endIndex else { return false }
+            index += 2 + length
+            if marker == 0xda {
+                return data.range(of: Data([0xff, 0xd9]), in: index..<data.endIndex) != nil
+            }
+        }
+        return false
     }
 }

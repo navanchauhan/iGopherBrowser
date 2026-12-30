@@ -276,6 +276,8 @@ struct SettingsView: View {
                                 #endif
                             })
                     }
+                    // Without an explicit style, a Form row triggers every button it contains.
+                    .buttonStyle(.borderless)
                 }
             }
             Section {

@@ -43,7 +43,9 @@ final class LinuxGopherClient: @unchecked Sendable {
         }
         guard let running else { return }
         for request in running.values { request.cancel() }
-        pending.wait()
+        // Cancelling closes sockets promptly, but a system DNS lookup cannot be interrupted.
+        // This runs on the main thread while quitting, so never let one hold the app open.
+        guard pending.wait(timeout: .now() + 1) == .success else { return }
         do { try group.syncShutdownGracefully() }
         catch { NSLog("Gopher shutdown failed: %@", error.localizedDescription) }
     }
@@ -82,14 +84,22 @@ final class LinuxGopherClient: @unchecked Sendable {
     ) async throws -> Data {
         try Task.checkCancellation()
         let channel: NIOAsyncChannel<ByteBuffer, ByteBuffer>
+        let connecting = ConnectingChannels()
         do {
-            channel = try await ClientBootstrap(group: group)
-                .connectTimeout(.seconds(8))
-                .connect(host: host, port: port) { channel in
-                    channel.eventLoop.makeCompletedFuture {
-                        try NIOAsyncChannel<ByteBuffer, ByteBuffer>(wrappingChannelSynchronously: channel)
+            channel = try await withTaskCancellationHandler {
+                try await ClientBootstrap(group: group)
+                    .connectTimeout(.seconds(8))
+                    .channelInitializer { channel in
+                        channel.eventLoop.makeCompletedFuture { try connecting.add(channel) }
                     }
-                }
+                    .connect(host: host, port: port) { channel in
+                        channel.eventLoop.makeCompletedFuture {
+                            try NIOAsyncChannel<ByteBuffer, ByteBuffer>(wrappingChannelSynchronously: channel)
+                        }
+                    }
+            } onCancel: {
+                connecting.cancel()
+            }
         } catch {
             try Task.checkCancellation()
             if case ChannelError.connectTimeout = error { throw GopherNetworkError.timedOut }
@@ -127,6 +137,29 @@ final class LinuxGopherClient: @unchecked Sendable {
             try Task.checkCancellation()
             if let error = error as? GopherNetworkError { throw error }
             throw GopherNetworkError.interrupted
+        }
+    }
+
+    // NIO's connect ignores task cancellation. Closing the sockets it opens makes it return.
+    private final class ConnectingChannels: @unchecked Sendable {
+        private let lock = NSLock()
+        nonisolated(unsafe) private var channels: [any Channel]? = []
+
+        nonisolated init() {}
+
+        nonisolated func add(_ channel: any Channel) throws {
+            try lock.withLock {
+                guard channels != nil else { throw CancellationError() }
+                channels?.append(channel)
+            }
+        }
+
+        nonisolated func cancel() {
+            let open = lock.withLock {
+                defer { channels = nil }
+                return channels
+            }
+            for channel in open ?? [] { channel.close(promise: nil) }
         }
     }
 

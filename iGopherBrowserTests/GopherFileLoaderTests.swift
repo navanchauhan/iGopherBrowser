@@ -63,17 +63,37 @@ struct GopherFileLoaderTests {
         #expect(try Data(contentsOf: file.fileURL) == png)
     }
 
+    @Test("Extra bytes after a complete image do not make it look damaged",
+          arguments: [[], [0], [13, 10], [13, 10, 46, 13, 10]] as [[UInt8]])
+    func acceptsTrailingBytes(_ trailing: [UInt8]) throws {
+        let png = try #require(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        let gif = try #require(Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"))
+        let jpeg = Data([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 1, 2, 3, 0xff, 0xd9])
+        let images: [(String, Data)] = [("png", png), ("gif", gif), ("jpeg", jpeg)]
+        for (type, image) in images {
+            let response = image + Data(trailing)
+            let file = try GopherFileLoader.loadedFile(from: response, displayName: "image", parsedTypeIsText: false)
+            #expect(file.fileURL.pathExtension == type)
+            #expect(file.data == response)
+        }
+    }
+
     @Test("Interrupted images and documents cannot be saved as complete downloads")
     func rejectsPartialFiles() {
-        for (type, response) in [
+        let wav = Data("RIFF".utf8) + Data([100, 0, 0, 0]) + Data("WAVE".utf8)
+        let partialFiles: [(String, Data)] = [
             ("png", Data([137, 80, 78, 71, 13, 10, 26, 10])),
             ("jpeg", Data([0xff, 0xd8, 0xff, 0x01])),
             ("gif", Data("GIF89a".utf8)),
             ("bmp", Data([66, 77, 100, 0, 0, 0])),
-            ("wav", Data("RIFF".utf8) + Data([100, 0, 0, 0]) + Data("WAVE".utf8)),
+            ("wav", wav),
             ("pdf", Data("%PDF-1.4\nincomplete object".utf8)),
-            ("zip", Data([80, 75, 3, 4]))
-        ] {
+            ("zip", Data([80, 75, 3, 4])),
+            // The only end marker belongs to a thumbnail inside the header segment.
+            ("jpeg", Data([0xff, 0xd8, 0xff, 0xe1, 0, 6, 0xff, 0xd8, 0xff, 0xd9, 0xff, 0xda, 0, 2, 1, 2]))
+        ]
+        for (type, response) in partialFiles {
             #expect(throws: GopherFileError.incomplete(type)) {
                 try GopherFileLoader.loadedFile(from: response, displayName: type, parsedTypeIsText: false)
             }
