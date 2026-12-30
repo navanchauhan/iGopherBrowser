@@ -27,11 +27,23 @@ struct BrowserSessionTests {
         let fetcher = MockGopherFetcher(itemsBySelector: [:])
         let session = BrowserSession(fetcher: fetcher)
 
-        await session.load(GopherLocation(host: "example.com", selector: "/search"))
+        await session.load(GopherLocation(host: "example.com", selector: "/search", type: "7"))
 
         #expect(session.searchContext == SearchContext(host: "example.com", port: 70, selector: "/search"))
         #expect(session.items.isEmpty)
         #expect(fetcher.requestedSelectors.isEmpty)
+    }
+
+    @Test("Selectors reach the server unchanged, even ones that look like a search")
+    func exactSelectors() async {
+        let fetcher = MockGopherFetcher(itemsBySelector: [:])
+        let session = BrowserSession(fetcher: fetcher)
+        let selectors = ["", "about", "/search", "/a%20b", "/v2\tcats"]
+        for selector in selectors {
+            await session.load(GopherLocation(host: "example.com", selector: selector))
+        }
+        #expect(fetcher.requestedSelectors == selectors)
+        #expect(session.searchContext == nil)
     }
 
     @Test("Newer navigation wins over stale responses")
@@ -63,7 +75,7 @@ struct BrowserSessionTests {
             delayedSelectors: ["/slow"]
         )
         let session = BrowserSession(fetcher: fetcher)
-        let home = GopherLocation(host: "example.com")
+        let home = GopherLocation(host: "example.com", selector: "/")
         await session.load(home)
         let transfer = Task {
             await session.load(GopherLocation(host: "example.com", selector: "/slow"))
@@ -84,7 +96,7 @@ struct BrowserSessionTests {
     func failedForwardRetry() async {
         let fetcher = MockGopherFetcher(itemsBySelector: [:])
         let session = BrowserSession(fetcher: fetcher)
-        let home = GopherLocation(host: "example.com")
+        let home = GopherLocation(host: "example.com", selector: "/")
         let next = GopherLocation(host: "example.com", selector: "/next")
         await session.load(home)
         await session.load(next)

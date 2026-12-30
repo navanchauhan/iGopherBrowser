@@ -22,20 +22,19 @@ struct LiveGopherFetcher: GopherFetching {
 
     nonisolated func fetch(_ location: GopherLocation) async throws -> [GopherItem] {
         let data = try await Self.client.sendRawRequest(
-            to: location.host, port: location.port, message: "\(location.selector)\r\n",
+            to: location.host, port: location.port, message: "\(location.request)\r\n",
             maximumBytes: 4 * 1_048_576
         )
-        return try LinuxGopherClient.parseMenu(data)
+        return try GopherMenuParser.parse(data)
     }
     #else
     static let client = GopherClient()
 
     func fetch(_ location: GopherLocation) async throws -> [GopherItem] {
-        try await Self.client.sendRequest(
-            to: location.host,
-            port: location.port,
-            message: "\(location.selector)\r\n"
+        let data = try await Self.client.sendRawRequest(
+            to: location.host, port: location.port, message: "\(location.request)\r\n"
         )
+        return try GopherMenuParser.parse(data)
     }
     #endif
 }

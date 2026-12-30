@@ -13,7 +13,10 @@ final class BrowserSession {
     private static let sidebarChildLimit = 200
 
     var urlText = ""
-    var items: [GopherItem] = []
+    var items: [GopherItem] = [] {
+        didSet { layout = GopherPageLayout(items) }
+    }
+    private(set) var layout = GopherPageLayout()
     var hosts: [GopherNode] = []
     var currentLocation: GopherLocation?
     var canGoBack: Bool {
@@ -60,23 +63,26 @@ final class BrowserSession {
         requestID = UUID()
         let activeRequestID = requestID
 
-        guard let normalized = normalizedSearchLocation(location) else {
+        // A search needs words before there is anything to request.
+        if location.type == "7", !location.selector.contains("\t") {
+            searchContext = SearchContext(host: location.host, port: location.port, selector: location.selector)
             isLoading = false
             return false
         }
+        searchContext = nil
 
-        urlText = normalized.displayString
+        urlText = location.displayString
         isLoading = true
         errorMessage = nil
 
-        if let cachedItems = cache.cachedItems(for: normalized) {
-            apply(cachedItems, for: normalized, clearForward: clearForward)
+        if let cachedItems = cache.cachedItems(for: location) {
+            apply(cachedItems, for: location, clearForward: clearForward)
             isLoading = false
             return true
         }
 
         let task = Task { @MainActor [fetcher] in
-            try await fetcher.fetch(normalized)
+            try await fetcher.fetch(location)
         }
         currentTask = task
         let result = await withTaskCancellationHandler {
@@ -93,14 +99,14 @@ final class BrowserSession {
         }
         switch result {
         case .success(let response):
-            cache.store(response, for: normalized)
-            apply(response, for: normalized, clearForward: clearForward)
+            cache.store(response, for: location)
+            apply(response, for: location, clearForward: clearForward)
             return true
         case .failure(is CancellationError):
             urlText = currentLocation?.displayString ?? ""
             return false
         case .failure(let error):
-            currentLocation = normalized
+            currentLocation = location
             errorMessage = error.localizedDescription
             items = []
             return false
@@ -129,21 +135,6 @@ final class BrowserSession {
         return true
     }
 
-    private func normalizedSearchLocation(_ location: GopherLocation) -> GopherLocation? {
-        let selector = location.selector.removingPercentEncoding ?? location.selector
-        if selector.hasPrefix("/search"), selector.contains("\t") == false {
-            searchContext = SearchContext(
-                host: location.host,
-                port: location.port,
-                selector: "/search"
-            )
-            return nil
-        }
-
-        searchContext = nil
-        return GopherLocation(host: location.host, port: location.port, selector: selector)
-    }
-
     private func apply(_ response: [GopherItem], for location: GopherLocation, clearForward: Bool) {
         items = response
         errorMessage = nil
@@ -161,11 +152,10 @@ final class BrowserSession {
 
     private func mergeSidebarItems(_ response: [GopherItem], for location: GopherLocation) {
         let childNodes = sidebarChildren(from: response)
-        let rootSelector = "/"
 
         if let index = hosts.firstIndex(where: { $0.host == location.host && $0.port == location.port }) {
-            if isRootLocation(location) {
-                hosts[index].selector = rootSelector
+            if location.isRoot {
+                hosts[index].selector = location.selector
                 hosts[index].message = location.host
                 hosts[index].children = childNodes
             } else {
@@ -184,7 +174,7 @@ final class BrowserSession {
         }
 
         let rootChildren: [GopherNode]
-        if isRootLocation(location) {
+        if location.isRoot {
             rootChildren = childNodes
         } else {
             rootChildren = [
@@ -203,7 +193,7 @@ final class BrowserSession {
             GopherNode(
                 host: location.host,
                 port: location.port,
-                selector: rootSelector,
+                selector: location.isRoot ? location.selector : "",
                 message: location.host,
                 item: nil,
                 children: rootChildren
@@ -213,7 +203,7 @@ final class BrowserSession {
 
     private func sidebarChildren(from response: [GopherItem]) -> [GopherNode] {
         let nodes = response.compactMap { item -> GopherNode? in
-            guard item.parsedItemType != .info else { return nil }
+            guard item.parsedItemType != .info, item.parsedItemType != .error else { return nil }
             return GopherNode(
                 host: item.host,
                 port: item.port,
@@ -230,7 +220,7 @@ final class BrowserSession {
 
         var seen = Set<String>()
         return nodes.filter { node in
-            let key = "\(node.host):\(node.port):\(normalizedSelector(node.selector))"
+            let key = "\(node.host):\(node.port):\(rootless(node.selector))"
             return seen.insert(key).inserted
         }
     }
@@ -249,32 +239,21 @@ final class BrowserSession {
         root.children?.first(where: { child in
             child.host == location.host &&
                 child.port == location.port &&
-                normalizedSelector(child.selector) == normalizedSelector(location.selector)
+                child.selector == location.selector
         })?.message
     }
 
-    private func isRootLocation(_ location: GopherLocation) -> Bool {
-        let selector = normalizedSelector(location.selector)
-        return selector == "/" || selector.isEmpty
-    }
-
     private func sidebarTitle(for location: GopherLocation) -> String {
-        let selector = normalizedSelector(location.selector)
-        if selector == "/" || selector.isEmpty {
-            return location.host
-        }
-        return selector
+        location.isRoot ? location.host : location.selector
     }
 
-    private func normalizedSelector(_ selector: String) -> String {
-        if selector.isEmpty { return "/" }
-        return selector.hasPrefix("/") ? selector : "/\(selector)"
-    }
+    // Servers answer an empty selector and "/" with the same page.
+    private func rootless(_ selector: String) -> String { selector == "/" ? "" : selector }
 
     private func matches(_ lhs: GopherNode, _ rhs: GopherNode) -> Bool {
         lhs.host == rhs.host &&
             lhs.port == rhs.port &&
-            normalizedSelector(lhs.selector) == normalizedSelector(rhs.selector)
+            rootless(lhs.selector) == rootless(rhs.selector)
     }
 }
 

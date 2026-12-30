@@ -193,7 +193,7 @@ private struct GopherItemRowHarness: View {
                 openDirectory: { _ in },
                 openSearch: { _ in },
                 openExternalURL: { _ in },
-                openUnknown: { _ in }
+                openSession: { _ in }
             )
             GopherItemRow(
                 item: item(type: "3", message: "Unknown", selector: "/unknown"),
@@ -203,7 +203,7 @@ private struct GopherItemRowHarness: View {
                 openDirectory: { _ in },
                 openSearch: { _ in },
                 openExternalURL: { _ in },
-                openUnknown: { _ in }
+                openSession: { _ in }
             )
         }
     }
@@ -220,38 +220,34 @@ private struct GopherItemRowHarness: View {
 
 private struct ToolbarHarness: View {
     @State private var url = "example.com:70/"
-    @State private var showAddBookmark = false
-    @State private var showBookmarks = false
-    @State private var showPreferences = false
-    @State private var showFindInPage = false
     @State private var showHomeTooltip = true
 
     var body: some View {
-        iOSToolbarView(
-            url: $url,
-            homeURL: URL(string: "gopher://example.com:70/")!,
-            shareThroughProxy: true,
-            backwardStack: [
-                GopherLocation(host: "example.com", selector: "/"),
-                GopherLocation(host: "example.com", selector: "/docs")
-            ],
-            forwardStack: [
-                GopherLocation(host: "example.com", selector: "/archive")
-            ],
-            currentHost: "example.com",
-            showAddBookmark: $showAddBookmark,
-            showBookmarks: $showBookmarks,
-            showPreferences: $showPreferences,
-            showFindInPage: $showFindInPage,
-            hasContent: true,
-            onGo: {},
-            onHome: {},
-            onBack: {},
-            onForward: {},
-            showHomeTooltip: $showHomeTooltip,
-            homeTooltipMessage: "Tap Home to visit your first Gopherhole.",
-            onHomeTooltipAutoDismiss: {}
-        )
+        NavigationStack {
+            BrowserAddressBar(
+                url: $url,
+                showHomeTooltip: $showHomeTooltip,
+                homeTooltipMessage: "Tap Home to visit your first Gopherhole.",
+                onHomeTooltipAutoDismiss: {},
+                onGo: {}
+            )
+            .toolbar {
+                BrowserToolbar(
+                    shareURL: URL(string: "gopher://example.com:70/")!,
+                    canGoBack: true,
+                    canGoForward: true,
+                    canBookmark: true,
+                    canFind: true,
+                    onBack: {},
+                    onForward: {},
+                    onHome: {},
+                    onAddBookmark: {},
+                    onShowBookmarks: {},
+                    onFind: {},
+                    onShowPreferences: {}
+                )
+            }
+        }
     }
 }
 

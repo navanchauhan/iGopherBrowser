@@ -30,7 +30,7 @@ extension iGopherBrowserTests {
         let res = getHostAndPort(from: "just-a-hostname")
         XCTAssertEqual(res.host, "just-a-hostname")
         XCTAssertEqual(res.port, 70)
-        XCTAssertEqual(res.selector, "/")
+        XCTAssertEqual(res.selector, "")
     }
 
     func testGetHostAndPort_portAndSelectorFallback() async {
@@ -114,7 +114,7 @@ extension iGopherBrowserTests {
     func testBookmarkAndHistoryURLStrings() async {
         let bookmark = Bookmark(title: "Example", host: "example.com", port: 70, selector: "/about")
         XCTAssertEqual(bookmark.urlString, "example.com:70/about")
-        XCTAssertEqual(bookmark.gopherURL, "gopher://example.com:70/about")
+        XCTAssertEqual(bookmark.gopherURL, "gopher://example.com:70/1/about")
 
         let historyItem = HistoryItem(title: "Example", host: "example.com", port: 71, selector: "/docs")
         XCTAssertEqual(historyItem.urlString, "example.com:71/docs")

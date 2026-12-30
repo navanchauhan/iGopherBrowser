@@ -40,11 +40,17 @@
 		C3B658ABB377C2523A3076D5 /* GopherFileLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FDB4628E8FFE01FEB8C2C78 /* GopherFileLoader.swift */; };
 		CE162C0F7F1BC0083204EA47 /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = AB2D008418E64DBA2E94D67A /* NIOCore */; };
 		D3FD963650515D3494DD3672 /* GopherFileLoaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5529CC53BE7F7968DEFCDFC8 /* GopherFileLoaderTests.swift */; };
+		EE34A1D90000000000000021 /* FoldingLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE34A1D90000000000000022 /* FoldingLayoutTests.swift */; };
+		EE34A1D90000000000000011 /* GopherArtTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE34A1D90000000000000012 /* GopherArtTests.swift */; };
+		EE34A1D90000000000000031 /* GopherMenuParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE34A1D90000000000000032 /* GopherMenuParserTests.swift */; };
 		D9DF50FFA89EE4C6C9615254 /* GopherLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA6DEA4B82BB66D0F23EC81 /* GopherLocation.swift */; };
 		DFF290DEB854E17F60A84259 /* BrowserSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81B01D6EA5D20F4D7D180D9E /* BrowserSessionTests.swift */; };
 		E17A5F4B01D84B30A24F91B5 /* ViewSurfaceRenderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E17A5F4A01D84B30A24F91B5 /* ViewSurfaceRenderingTests.swift */; };
 		F5685ACB96F6436C529DAE35 /* BrowserEndToEndTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F068560AA83E202D6C6D60 /* BrowserEndToEndTests.swift */; };
 		EE34A1D70000000000000001 /* BrowserLibrarySidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE34A1D70000000000000002 /* BrowserLibrarySidebar.swift */; };
+		EE34A1D80000000000000021 /* GopherArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE34A1D80000000000000022 /* GopherArt.swift */; };
+		EE34A1D80000000000000031 /* GopherMenuParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE34A1D80000000000000032 /* GopherMenuParser.swift */; };
+		EE34A1D80000000000000011 /* BrowserToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE34A1D80000000000000012 /* BrowserToolbar.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -90,6 +96,9 @@
 		3EFB9C122B2E872A005EAD7C /* Helpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Helpers.swift; sourceTree = "<group>"; };
 		4FDB4628E8FFE01FEB8C2C78 /* GopherFileLoader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GopherFileLoader.swift; sourceTree = "<group>"; };
 		5529CC53BE7F7968DEFCDFC8 /* GopherFileLoaderTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GopherFileLoaderTests.swift; sourceTree = "<group>"; };
+		EE34A1D90000000000000022 /* FoldingLayoutTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FoldingLayoutTests.swift; sourceTree = "<group>"; };
+		EE34A1D90000000000000012 /* GopherArtTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GopherArtTests.swift; sourceTree = "<group>"; };
+		EE34A1D90000000000000032 /* GopherMenuParserTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GopherMenuParserTests.swift; sourceTree = "<group>"; };
 		81B01D6EA5D20F4D7D180D9E /* BrowserSessionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BrowserSessionTests.swift; sourceTree = "<group>"; };
 		9491AF24CDF07814A453D5BA /* GopherFetching.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GopherFetching.swift; sourceTree = "<group>"; };
 		9EDD1F6FF5865A9F9B265545 /* GopherItemRow.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GopherItemRow.swift; sourceTree = "<group>"; };
@@ -103,6 +112,9 @@
 		BBA6DEA4B82BB66D0F23EC81 /* GopherLocation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GopherLocation.swift; sourceTree = "<group>"; };
 		E17A5F4A01D84B30A24F91B5 /* ViewSurfaceRenderingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ViewSurfaceRenderingTests.swift; sourceTree = "<group>"; };
 		EE34A1D70000000000000002 /* BrowserLibrarySidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserLibrarySidebar.swift; sourceTree = "<group>"; };
+		EE34A1D80000000000000022 /* GopherArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GopherArt.swift; sourceTree = "<group>"; };
+		EE34A1D80000000000000032 /* GopherMenuParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GopherMenuParser.swift; sourceTree = "<group>"; };
+		EE34A1D80000000000000012 /* BrowserToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserToolbar.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -173,6 +185,9 @@
 				3EFB9C0E2B2E6325005EAD7C /* FileView.swift */,
 				3EFB9C102B2E869C005EAD7C /* BrowserView.swift */,
 				EE34A1D70000000000000002 /* BrowserLibrarySidebar.swift */,
+				EE34A1D80000000000000022 /* GopherArt.swift */,
+				EE34A1D80000000000000032 /* GopherMenuParser.swift */,
+				EE34A1D80000000000000012 /* BrowserToolbar.swift */,
 				3E6584862B7409740078C282 /* BookmarksView.swift */,
 				3EFB9C122B2E872A005EAD7C /* Helpers.swift */,
 				3E52F6412B3697B000F0921C /* SettingsView.swift */,
@@ -223,6 +238,9 @@
 				1A4FB9FB5683A11CA2C89198 /* GopherLocationTests.swift */,
 				81B01D6EA5D20F4D7D180D9E /* BrowserSessionTests.swift */,
 				5529CC53BE7F7968DEFCDFC8 /* GopherFileLoaderTests.swift */,
+				EE34A1D90000000000000022 /* FoldingLayoutTests.swift */,
+				EE34A1D90000000000000012 /* GopherArtTests.swift */,
+				EE34A1D90000000000000032 /* GopherMenuParserTests.swift */,
 				E17A5F4A01D84B30A24F91B5 /* ViewSurfaceRenderingTests.swift */,
 			);
 			path = iGopherBrowserTests;
@@ -374,6 +392,9 @@
 				3E1BCC582B297E9B00A4CB69 /* ContentView.swift in Sources */,
 				3EFB9C112B2E869C005EAD7C /* BrowserView.swift in Sources */,
 				EE34A1D70000000000000001 /* BrowserLibrarySidebar.swift in Sources */,
+				EE34A1D80000000000000021 /* GopherArt.swift in Sources */,
+				EE34A1D80000000000000031 /* GopherMenuParser.swift in Sources */,
+				EE34A1D80000000000000011 /* BrowserToolbar.swift in Sources */,
 				3E6584872B7409740078C282 /* BookmarksView.swift in Sources */,
 				3EFB9C132B2E872A005EAD7C /* Helpers.swift in Sources */,
 				AC17612674E44063856BB112C68D41C1 /* WhatsNew.swift in Sources */,
@@ -412,6 +433,9 @@
 				2A6DB3D1A38FF4F24B6E8A60 /* GopherLocationTests.swift in Sources */,
 				DFF290DEB854E17F60A84259 /* BrowserSessionTests.swift in Sources */,
 				D3FD963650515D3494DD3672 /* GopherFileLoaderTests.swift in Sources */,
+				EE34A1D90000000000000021 /* FoldingLayoutTests.swift in Sources */,
+				EE34A1D90000000000000011 /* GopherArtTests.swift in Sources */,
+				EE34A1D90000000000000031 /* GopherMenuParserTests.swift in Sources */,
 				E17A5F4B01D84B30A24F91B5 /* ViewSurfaceRenderingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -582,7 +606,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.navanchauhan.iGopherBrowser;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
@@ -628,7 +652,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.navanchauhan.iGopherBrowser;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;

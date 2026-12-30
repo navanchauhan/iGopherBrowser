@@ -1,30 +1,7 @@
 #if os(Linux)
 import Foundation
-import GopherHelpers
 import NIOCore
 import NIOPosix
-
-enum GopherNetworkError: LocalizedError, Equatable {
-    case invalidRequest
-    case cannotConnect(String)
-    case timedOut
-    case interrupted
-    case tooLarge(Int)
-    case invalidMenu
-    case server(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidRequest: "The server address, port, or selector is invalid."
-        case .cannotConnect(let host): "Could not connect to \(host). Check the address and your network."
-        case .timedOut: "The server took too long to respond. Try again."
-        case .interrupted: "The connection was interrupted. Try again."
-        case .tooLarge(let limit): "The response exceeds the \(limit / 1_048_576) MiB size limit."
-        case .invalidMenu: "The server returned an incomplete or invalid Gopher directory."
-        case .server(let message): "The server reported an error: \(message)"
-        }
-    }
-}
 
 // The lock protects admission and cancellation. Keep the event loop alive
 // until executeThenClose has finished for every in-flight request.
@@ -54,7 +31,7 @@ final class LinuxGopherClient: @unchecked Sendable {
         to host: String, port: Int, message: String,
         maximumBytes: Int = 64 * 1_048_576, timeout: Duration = .seconds(45)
     ) async throws -> Data {
-        guard Self.validHost(host), (1...65535).contains(port), message.hasSuffix("\r\n"),
+        guard GopherMenuParser.isValidHost(host), (1...65535).contains(port), message.hasSuffix("\r\n"),
               !message.utf8.dropLast(2).contains(where: { $0 == 0 || $0 == 10 || $0 == 13 })
         else { throw GopherNetworkError.invalidRequest }
         try Task.checkCancellation()
@@ -161,50 +138,6 @@ final class LinuxGopherClient: @unchecked Sendable {
             }
             for channel in open ?? [] { channel.close(promise: nil) }
         }
-    }
-
-    nonisolated private static func validHost(_ host: String) -> Bool {
-        !host.isEmpty && host.rangeOfCharacter(
-            from: CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
-                .union(CharacterSet(charactersIn: "/@?#"))
-        ) == nil
-    }
-
-    nonisolated static func parseMenu(_ data: Data) throws -> [GopherItem] {
-        guard let text = String(data: data, encoding: .utf8), !text.contains("\0"),
-              text.utf8.last == 10 || text == "." else { throw GopherNetworkError.invalidMenu }
-
-        var items: [GopherItem] = []
-        var serverError: String?
-        // Some servers close after the final complete row without sending a dot.
-        let lines = text.split(maxSplits: 20_001, whereSeparator: { $0 == "\r\n" || $0 == "\n" })
-        for line in lines {
-            try Task.checkCancellation()
-            if line == "." { break }
-            guard items.count < 20_000, !line.contains("\r") else { throw GopherNetworkError.invalidMenu }
-            let fields = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false)
-            let code = String(fields[0].prefix(1))
-            var item = GopherItem(rawLine: String(line))
-            item.message = String(fields[0].dropFirst())
-            item.parsedItemType = getGopherFileType(item: code)
-            if code == "3" {
-                serverError = item.message
-                item.parsedItemType = .info
-            } else if code != "i" {
-                guard !code.isEmpty, fields.count >= 4, validHost(String(fields[2])),
-                      let port = Int(fields[3].trimmingCharacters(in: .whitespaces)), (1...65535).contains(port)
-                else { throw GopherNetworkError.invalidMenu }
-                item.host = String(fields[2])
-                item.port = port
-                item.selector = String(fields[1])
-            }
-            items.append(item)
-        }
-        if let serverError, items.allSatisfy({ $0.parsedItemType == .info }) {
-            throw GopherNetworkError.server(serverError)
-        }
-        guard !items.isEmpty || text.hasPrefix(".") else { throw GopherNetworkError.invalidMenu }
-        return items
     }
 }
 #endif

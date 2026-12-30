@@ -97,6 +97,7 @@ struct BrowserView: View {
     @State var selectedSearchItem: Int?
 
     @State private var sidebarFile: GopherNode?
+    @State private var sessionNode: GopherNode?
     @State private var showPreferences = false
     @State private var showBookmarks = false
     @State private var showAddBookmark = false
@@ -109,6 +110,10 @@ struct BrowserView: View {
     @State private var didLoadInitialHome = false
 
     @FocusState private var isURLFocused: Bool
+    @State private var listWidth: CGFloat = 0
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     // Find in page
     @State private var showFindInPage = false
@@ -119,6 +124,12 @@ struct BrowserView: View {
     private var currentHost: String {
         session.currentLocation?.host ?? ""
     }
+
+    #if os(iOS)
+    private var shareURL: URL {
+        (session.currentLocation ?? GopherLocation(session.urlText)).shareURL(throughProxy: shareThroughProxy)
+    }
+    #endif
 
     private var currentPort: Int {
         session.currentLocation?.port ?? 70
@@ -149,6 +160,9 @@ struct BrowserView: View {
                                         linkColor: effectiveLinkColor,
                                         textColor: effectiveTextColor,
                                         crtMode: crtMode,
+                                        index: idx,
+                                        layout: session.layout,
+                                        availableWidth: listWidth,
                                         openDirectory: { item in
                                             performGopherRequest(
                                                 host: item.host, port: item.port,
@@ -164,26 +178,17 @@ struct BrowserView: View {
                                             self.selectedSearchItem = idx
                                             self.showSearchInput = true
                                         },
-                                        openExternalURL: { url in
-                                            openURL(url: url)
-                                        },
-                                        openUnknown: { item in
-                                            TelemetryDeck.signal(
-                                                "applicationBrowsedUnknown",
-                                                parameters: [
-                                                    "gopherURL":
-                                                        "\(item.host):\(item.port)\(item.selector)"
-                                                ])
-                                            performGopherRequest(
-                                                host: item.host, port: item.port,
-                                                selector: item.selector)
-                                        }
+                                        openExternalURL: { openLink($0) },
+                                        openSession: { open($0) }
                                     )
                                     .id(idx)
                                     .listRowBackground(rowBackgroundColor(for: idx))
                                 }
                             }
                             .listStyle(.plain)
+                            #if !os(Linux)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+                            #endif
                             .environment(\.defaultMinListRowHeight, 0)
                             .scrollContentBackground(crtMode ? .hidden : .automatic)
                             .background(crtMode ? Color.clear : Color.clear)
@@ -227,51 +232,6 @@ struct BrowserView: View {
                                 }
                             }
                         }
-                        .sheet(isPresented: $showSearchInput, onDismiss: {
-                            // Reset contexts so tapping the same item or deep-link works again
-                            self.selectedSearchItem = nil
-                            self.session.searchContext = nil
-                        }) {
-                            if let index = selectedSearchItem, session.items.indices.contains(index) {
-                                let searchItem = session.items[index]
-                                SearchInputView(
-                                    host: searchItem.host,
-                                    port: searchItem.port,
-                                    selector: searchItem.selector,
-                                    searchText: $searchText,
-                                    onSearch: { query in
-                                        performGopherRequest(
-                                            host: searchItem.host, port: searchItem.port,
-                                            selector: "\(searchItem.selector)\t\(query)")
-                                        showSearchInput = false
-                                    }
-                                )
-                            } else if let ctx = session.searchContext {
-                                SearchInputView(
-                                    host: ctx.host,
-                                    port: ctx.port,
-                                    selector: ctx.selector,
-                                    searchText: $searchText,
-                                    onSearch: { query in
-                                        performGopherRequest(
-                                            host: ctx.host, port: ctx.port,
-                                            selector: "\(ctx.selector)\t\(query)")
-                                        showSearchInput = false
-                                    }
-                                )
-                            } else {
-                                VStack {
-                                    Text("This search is no longer available.")
-                                    Button("Dismiss") {
-                                        self.showSearchInput = false
-                                    }.onAppear {
-                                        TelemetryDeck.signal(
-                                            "applicationSearchError", parameters: ["gopherURL": "\(session.urlText)"]
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     } else {
                         ContentUnavailableView {
                             Label("Your Gopher Home", systemImage: "house")
@@ -284,6 +244,10 @@ struct BrowserView: View {
                     }
                 }
                 #if !os(Linux)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    if crtMode { CRTTheme.screenBackground.ignoresSafeArea() }
+                }
                 // ContentView's crtEffect draws these on Linux.
                 .overlay {
                     if crtMode {
@@ -297,33 +261,17 @@ struct BrowserView: View {
                 }
                 #endif
                 #if os(iOS)
-                    iOSToolbarView(
+                    BrowserAddressBar(
                         url: $session.urlText,
-                        homeURL: homeURL,
-                        shareThroughProxy: shareThroughProxy,
-                        backwardStack: session.backwardStack,
-                        canGoBack: session.canGoBack,
-                        forwardStack: session.forwardStack,
-                        currentHost: currentHost,
-                        showAddBookmark: $showAddBookmark,
-                        showBookmarks: $showBookmarks,
-                        showPreferences: $showPreferences,
-                        showFindInPage: $showFindInPage,
-                        hasContent: !session.items.isEmpty,
+                        showHomeTooltip: $showHomeTooltip,
+                        homeTooltipMessage: homeTooltipMessage,
+                        onHomeTooltipAutoDismiss: { dismissHomeTooltip() },
                         onGo: {
                             TelemetryDeck.signal(
                                 "applicationClickedGo", parameters: ["gopherURL": "\(session.urlText)"])
                             hideKeyboard()
                             performGopherRequest()
-                        },
-                        onHome: {
-                            handleHomeTap()
-                        },
-                        onBack: { goBack() },
-                        onForward: { goForward() },
-                        showHomeTooltip: $showHomeTooltip,
-                        homeTooltipMessage: homeTooltipMessage,
-                        onHomeTooltipAutoDismiss: { dismissHomeTooltip() }
+                        }
                     )
                 #else
                     macOSToolbarView(
@@ -354,29 +302,85 @@ struct BrowserView: View {
                     )
                 #endif
             }
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            // On iPhone the browser is the root screen, so there is nothing to go back to.
+            .navigationBarBackButtonHidden(horizontalSizeClass == .compact)
+            .toolbar {
+                BrowserToolbar(
+                    shareURL: shareURL,
+                    canGoBack: session.canGoBack,
+                    canGoForward: !session.forwardStack.isEmpty,
+                    canBookmark: !currentHost.isEmpty,
+                    canFind: !session.items.isEmpty,
+                    onBack: { goBack() },
+                    onForward: { goForward() },
+                    onHome: { handleHomeTap() },
+                    onAddBookmark: { showAddBookmark = true },
+                    onShowBookmarks: { showBookmarks = true },
+                    onFind: { showFindInPage = true },
+                    onShowPreferences: { showPreferences = true }
+                )
+            }
+            #endif
         }
         .onChange(of: selectedNode) { _, newValue in
             if let node = newValue {
                 selectedNode = nil
-                if let item = node.item, item.selector.hasPrefix("URL:"),
-                   let url = URL(string: String(item.selector.dropFirst(4))) {
-                    openURL(url: url)
-                    return
-                }
                 if let item = node.item {
-                    switch item.parsedItemType {
-                    case .text, .doc, .image, .gif, .movie, .sound, .bitmap, .binary:
-                        sidebarFile = node
-                        return
-                    case .search:
-                        session.searchContext = SearchContext(host: item.host, port: item.port, selector: item.selector)
-                        return
-                    default:
-                        break
+                    open(item)
+                } else {
+                    performGopherRequest(host: node.host, port: node.port, selector: node.selector)
+                }
+            }
+        }
+        .sheet(isPresented: $showSearchInput, onDismiss: {
+            // Reset contexts so tapping the same item or deep-link works again
+            self.selectedSearchItem = nil
+            self.session.searchContext = nil
+        }) {
+            if let index = selectedSearchItem, session.items.indices.contains(index) {
+                let searchItem = session.items[index]
+                SearchInputView(
+                    host: searchItem.host,
+                    port: searchItem.port,
+                    selector: searchItem.selector,
+                    searchText: $searchText,
+                    onSearch: { query in
+                        performGopherRequest(
+                            host: searchItem.host, port: searchItem.port,
+                            selector: "\(searchItem.selector)\t\(query)", type: "7")
+                        showSearchInput = false
+                    }
+                )
+            } else if let ctx = session.searchContext {
+                SearchInputView(
+                    host: ctx.host,
+                    port: ctx.port,
+                    selector: ctx.selector,
+                    searchText: $searchText,
+                    onSearch: { query in
+                        performGopherRequest(
+                            host: ctx.host, port: ctx.port,
+                            selector: "\(ctx.selector)\t\(query)", type: "7")
+                        showSearchInput = false
+                    }
+                )
+            } else {
+                VStack {
+                    Text("This search is no longer available.")
+                    Button("Dismiss") {
+                        self.showSearchInput = false
+                    }.onAppear {
+                        TelemetryDeck.signal(
+                            "applicationSearchError", parameters: ["gopherURL": "\(session.urlText)"]
+                        )
                     }
                 }
-                performGopherRequest(host: node.host, port: node.port, selector: node.selector)
             }
+        }
+        .sheet(item: $sessionNode) { node in
+            if let item = node.item { SessionInfoView(item: item) }
         }
         .sheet(item: $sidebarFile) { node in
             if let item = node.item {
@@ -525,10 +529,7 @@ struct BrowserView: View {
         completeFirstRunExperience()
         TelemetryDeck.signal(
             "applicationClickedHome", parameters: ["gopherURL": "\(session.urlText)"])
-        performGopherRequest(
-            host: homeURL.host ?? "gopher.navan.dev",
-            port: homeURL.port ?? 70,
-            selector: homeURL.path)
+        open(GopherLocation(homeURL.absoluteString))
     }
 
     private func dismissHomeTooltip() {
@@ -547,18 +548,59 @@ struct BrowserView: View {
         hasFinishedFirstRunTips = true
     }
 
-    private func performGopherRequest(
-        host: String = "", port: Int = -1, selector: String = "", clearForward: Bool = true
-    ) {
-        let location: GopherLocation
-        if host.isEmpty {
-            location = GopherLocation(session.urlText)
+    /// Opens a menu item, whatever its type.
+    private func open(_ item: GopherItem) {
+        if item.selector.hasPrefix("URL:") {
+            if let url = URL(string: String(item.selector.dropFirst(4))) { openLink(url) }
+            return
+        }
+        switch item.parsedItemType {
+        case .info, .error:
+            break
+        case .directory:
+            performGopherRequest(host: item.host, port: item.port, selector: item.selector)
+        case .search:
+            session.searchContext = SearchContext(host: item.host, port: item.port, selector: item.selector)
+        case .nameserver, .telnet, .tn3270Session:
+            sessionNode = GopherNode(host: item.host, port: item.port, selector: item.selector, item: item)
+        default:
+            sidebarFile = GopherNode(host: item.host, port: item.port, selector: item.selector, item: item)
+        }
+    }
+
+    private func openLink(_ url: URL) {
+        if url.scheme?.lowercased() == "gopher" {
+            open(GopherLocation(url.absoluteString))
         } else {
-            location = GopherLocation(
-                host: host,
-                port: port == -1 ? 70 : port,
-                selector: selector
-            )
+            openURL(url: url)
+        }
+    }
+
+    private func performGopherRequest(
+        host: String = "", port: Int = -1, selector: String = "", type: Character = "1",
+        clearForward: Bool = true
+    ) {
+        if host.isEmpty {
+            // Reload the exact page unless the address was edited.
+            let current = session.currentLocation
+            let isUnchanged = session.urlText == current?.displayString
+            open(isUnchanged ? current! : GopherLocation(session.urlText), clearForward: clearForward)
+        } else {
+            open(GopherLocation(host: host, port: port == -1 ? 70 : port, selector: selector, type: type),
+                 clearForward: clearForward)
+        }
+    }
+
+    private func open(_ location: GopherLocation, clearForward: Bool = true) {
+        guard location.type == "1" || location.type == "7" else {
+            var item = GopherItem(rawLine: "")
+            item.parsedItemType = GopherMenuParser.itemType(String(location.type))
+            item.message = location.selector.split(separator: "/").last.map(String.init) ?? location.host
+            item.host = location.host
+            item.port = location.port
+            item.selector = location.selector
+            open(item)
+            return
         }
 
         Task {
@@ -650,6 +692,55 @@ struct BrowserView: View {
 
 }
 
+/// Telnet sessions and phone books run in other apps, so say where to connect.
+struct SessionInfoView: View {
+    let item: GopherItem
+    @Environment(\.dismiss) private var dismiss
+
+    private var kind: String {
+        switch item.parsedItemType {
+        case .nameserver: "phone book (CSO) server"
+        case .tn3270Session: "tn3270 terminal session"
+        default: "telnet session"
+        }
+    }
+
+    private var address: URL? {
+        guard item.parsedItemType != .nameserver else { return nil }
+        let scheme = item.parsedItemType == .telnet ? "telnet" : "tn3270"
+        return URL(string: "\(scheme)://\(item.host):\(item.port)")
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text(item.message).font(.headline)
+            Text("This is a \(kind). Connect with another app:")
+            Text("\(item.host) port \(String(item.port))")
+                .font(.system(.body, design: .monospaced))
+                .textSelection(.enabled)
+            if !item.selector.isEmpty, item.parsedItemType != .nameserver {
+                Text("Log in as \(item.selector)")
+            }
+            HStack {
+                #if !os(iOS)
+                if let address {
+                    Button("Open") {
+                        openURL(url: address)
+                        dismiss()
+                    }
+                }
+                #endif
+                Button("Done") { dismiss() }
+                    .accessibilityIdentifier("session-done-button")
+            }
+        }
+        .padding()
+        #if os(iOS)
+        .presentationDetents([.medium])
+        #endif
+    }
+}
+
 private struct BrowserLoadingState: View {
     var body: some View {
         Spacer()
@@ -677,166 +768,6 @@ struct BrowserErrorState: View {
         Spacer()
     }
 }
-
-#if os(iOS)
-struct iOSToolbarView: View {
-    @Binding var url: String
-    let homeURL: URL
-    let shareThroughProxy: Bool
-    let backwardStack: [GopherLocation]
-    var canGoBack: Bool? = nil
-    let forwardStack: [GopherLocation]
-    let currentHost: String
-    @Binding var showAddBookmark: Bool
-    @Binding var showBookmarks: Bool
-    @Binding var showPreferences: Bool
-    @Binding var showFindInPage: Bool
-    let hasContent: Bool
-    let onGo: () -> Void
-    let onHome: () -> Void
-    let onBack: () -> Void
-    let onForward: () -> Void
-    @Binding var showHomeTooltip: Bool
-    let homeTooltipMessage: String
-    let onHomeTooltipAutoDismiss: () -> Void
-
-    private var shareURL: URL {
-        shareThroughProxy
-            ? URL(string: "https://gopher.navan.dev/\(url)")!
-            : URL(string: "gopher://\(url)")!
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            // Address and navigation stay together in a single, quiet surface.
-            HStack(spacing: 8) {
-                TextField("Gopher address", text: $url)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .textContentType(.URL)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .onSubmit(onGo)
-                    .accessibilityLabel("Gopher address")
-                    .accessibilityIdentifier("url-field")
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 48)
-                    .background {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(Color(uiColor: .secondarySystemBackground))
-                    }
-
-                Button(action: onGo) {
-                    Label("Go", systemImage: "arrow.up")
-                        .labelStyle(.iconOnly)
-                        .font(.body.weight(.semibold))
-                        .frame(width: 48, height: 48)
-                        .background(.tint, in: .rect(cornerRadius: 12))
-                        .foregroundStyle(.white)
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("go-button")
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
-
-            // Bottom toolbar - cleaner design
-            HStack(spacing: 0) {
-                // Navigation group
-                HStack(spacing: 4) {
-                    navButton(icon: "chevron.left", accessibilityLabel: "Back", identifier: "back-button", action: onBack)
-                        .disabled(!(canGoBack ?? (backwardStack.count > 1)))
-
-                    navButton(icon: "chevron.right", accessibilityLabel: "Forward", identifier: "forward-button", action: onForward)
-                        .disabled(forwardStack.isEmpty)
-                }
-
-
-                Spacer()
-
-                // Center actions - Home & Bookmark
-                HStack(spacing: 4) {
-                    HomeButtonTooltipWrapper(
-                        isVisible: $showHomeTooltip,
-                        message: homeTooltipMessage,
-                        onAutoDismiss: onHomeTooltipAutoDismiss
-                    ) {
-                        navButton(icon: "house", accessibilityLabel: "Home", identifier: "home-button", action: onHome)
-                    }
-
-                    Button(action: { showAddBookmark = true }) {
-                        Image(systemName: currentHost.isEmpty ? "bookmark" : "bookmark.fill")
-                            .font(.system(size: 18))
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .disabled(currentHost.isEmpty)
-                    .accessibilityLabel("Add Bookmark")
-                    .accessibilityIdentifier("add-bookmark-button")
-                }
-
-
-                Spacer()
-
-                // Right actions group
-                HStack(spacing: 4) {
-                    navButton(icon: "book", accessibilityLabel: "Bookmarks and History", identifier: "bookmarks-history-button", action: { showBookmarks = true })
-
-                    Menu {
-                        Button(action: { showFindInPage = true }) {
-                            Label("Find in Page", systemImage: "doc.text.magnifyingglass")
-                        }
-                        .disabled(!hasContent)
-                        .accessibilityIdentifier("find-in-page-button")
-
-                        ShareLink(item: shareURL) {
-                            Label("Share", systemImage: "square.and.arrow.up")
-                        }
-
-                        Divider()
-
-                        Button(action: { showPreferences = true }) {
-                            Label("Settings", systemImage: "gear")
-                        }
-                        .accessibilityIdentifier("settings-button")
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 18))
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel("More")
-                    .accessibilityIdentifier("browser-menu-button")
-                }
-
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 4)
-        }
-        .buttonStyle(.plain)
-        .frame(maxWidth: 720)
-        .frame(maxWidth: .infinity)
-        .background(.regularMaterial)
-    }
-
-    @ViewBuilder
-    private func navButton(
-        icon: String,
-        accessibilityLabel: String,
-        identifier: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 18))
-                .frame(minWidth: 44, minHeight: 44)
-        }
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-#endif
 
 #if os(macOS) || os(visionOS)
 struct macOSToolbarView: View {
@@ -944,9 +875,7 @@ struct macOSToolbarView: View {
 
     @ViewBuilder
     private var shareLink: some View {
-        let shareURL = shareThroughProxy
-            ? URL(string: "https://gopher.navan.dev/\(url)")!
-            : URL(string: "gopher://\(url)")!
+        let shareURL = GopherLocation(url).shareURL(throughProxy: shareThroughProxy)
 
         ShareLink(item: shareURL) {
             Label("Share", systemImage: "square.and.arrow.up")
@@ -969,33 +898,30 @@ struct HomeButtonTooltipWrapper<Content: View>: View {
     @Binding var isVisible: Bool
     let message: String
     let onAutoDismiss: () -> Void
-    private let content: () -> Content
-    @State private var didScheduleDismiss = false
-
-    init(
-        isVisible: Binding<Bool>,
-        message: String,
-        onAutoDismiss: @escaping () -> Void,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self._isVisible = isVisible
-        self.message = message
-        self.onAutoDismiss = onAutoDismiss
-        self.content = content
-    }
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
         ZStack(alignment: .top) {
             content()
+            HomeTooltip(isVisible: $isVisible, message: message, onAutoDismiss: onAutoDismiss)
+        }
+    }
+}
 
-            if isVisible {
-                HomeTooltipCard(message: message)
-                    .offset(y: -72)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .onAppear {
-                        scheduleAutoDismiss()
-                    }
-            }
+struct HomeTooltip: View {
+    @Binding var isVisible: Bool
+    let message: String
+    let onAutoDismiss: () -> Void
+    @State private var didScheduleDismiss = false
+
+    var body: some View {
+        if isVisible {
+            HomeTooltipCard(message: message)
+                .offset(y: -72)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .onAppear {
+                    scheduleAutoDismiss()
+                }
         }
     }
 

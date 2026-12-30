@@ -8,68 +8,103 @@ import Foundation
 struct GopherLocation: Hashable, Identifiable, Sendable {
     let host: String
     let port: Int
+    /// Sent back to the server exactly as the menu gave it, as RFC 1436 requires.
     let selector: String
+    /// The RFC 4266 item type. It says how to open the address and is never sent.
+    let type: Character
 
     var id: String { displayString }
 
+    var isRoot: Bool { selector.isEmpty || selector == "/" }
+
+    /// What the server receives. A search on an empty selector sends only the words.
+    var request: String { selector.hasPrefix("\t") ? String(selector.dropFirst()) : selector }
+
+    /// The shortest address that opens this page again when typed.
     var displayString: String {
-        "\(host):\(port)\(selector.normalizedGopherSelector)"
+        if type == "1", isRoot { return "\(server)/" }
+        let path = Self.escaped(selector)
+        let candidates = ["\(server)\(path.hasPrefix("/") ? "" : "/")\(path)", "\(server)/\(type)\(path)"]
+        return candidates.first { GopherLocation($0) == self } ?? "gopher://\(server)/\(type)\(path)"
     }
 
+    /// The address in the RFC 4266 form other clients expect.
     var gopherURL: URL {
-        URL(string: "gopher://\(displayString)")!
+        let path = selector.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        return URL(string: isRoot ? "gopher://\(server)/" : "gopher://\(server)/\(type)\(path)")
+            ?? URL(string: "gopher://gopher.navan.dev/")!
     }
 
-    init(host: String, port: Int = 70, selector: String = "/") {
+    func shareURL(throughProxy: Bool) -> URL {
+        guard throughProxy else { return gopherURL }
+        // The proxy takes the same form as a gopher URL, item type included.
+        return URL(string: gopherURL.absoluteString.replacingOccurrences(
+            of: "gopher://", with: "https://gopher.navan.dev/", options: .anchored)) ?? gopherURL
+    }
+
+    private var server: String { host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)" }
+
+    init(host: String, port: Int = 70, selector: String = "", type: Character = "1") {
         self.host = host.isEmpty ? "gopher.navan.dev" : host
         self.port = port
-
-        let normalizedSelector = selector.normalizedGopherSelector
-        self.selector = normalizedSelector.removingPercentEncoding ?? normalizedSelector
+        self.selector = selector
+        self.type = type
     }
 
+    /// Reads a gopher URL, or an address typed without the scheme.
     init(_ input: String, defaultPort: Int = 70, defaultHost: String = "gopher.navan.dev") {
-        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard raw.isEmpty == false else {
-            self.init(host: defaultHost, port: defaultPort, selector: "/")
-            return
+        var rest = input.trimmingCharacters(in: .whitespacesAndNewlines)[...]
+        var isURL = false
+        if let separator = rest.range(of: "://"), rest[..<separator.lowerBound].allSatisfy(\.isLetter) {
+            isURL = true
+            rest = rest[separator.upperBound...]
         }
+        let slash = rest.firstIndex(of: "/") ?? rest.endIndex
+        let server = rest[..<slash]
+        let target = Self.target(String(rest[slash...].dropFirst()), isURL: isURL)
 
-        if raw.contains("://"),
-           let components = URLComponents(string: raw),
-           let host = components.host {
-            self.init(
-                host: host,
-                port: components.port ?? defaultPort,
-                selector: components.percentEncodedPath.normalizedGopherSelector
-            )
-            return
+        var host = server
+        var port: Substring?
+        if server.hasPrefix("["), let end = server.firstIndex(of: "]") {
+            host = server[server.index(after: server.startIndex)..<end]
+            port = server[end...].dropFirst(2)
+        } else if let colon = server.firstIndex(of: ":"), colon == server.lastIndex(of: ":") {
+            host = server[..<colon]
+            port = server[server.index(after: colon)...]
         }
-
-        if let slash = raw.firstIndex(of: "/"), !raw[..<slash].contains(":") {
-            let host = slash == raw.startIndex ? defaultHost : String(raw[..<slash])
-            self.init(host: host, port: defaultPort, selector: String(raw[slash...]))
-            return
-        }
-
-        let parts = raw.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-        let host = parts.first?.isEmpty == false ? parts[0] : defaultHost
-
-        guard parts.count == 2 else {
-            self.init(host: host, port: defaultPort, selector: "/")
-            return
-        }
-
-        let portAndSelector = parts[1].split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-        let parsedPort = Int(portAndSelector.first ?? "") ?? defaultPort
-        let parsedSelector = portAndSelector.count == 2 ? "/\(portAndSelector[1])" : "/"
-        self.init(host: host, port: parsedPort, selector: parsedSelector)
+        let number = port.flatMap { Int($0) }.flatMap { (1...65535).contains($0) ? $0 : nil }
+        self.init(host: host.isEmpty ? defaultHost : String(host), port: number ?? defaultPort,
+                  selector: target.selector, type: target.type)
     }
-}
 
-private extension String {
-    var normalizedGopherSelector: String {
-        if isEmpty { return "/" }
-        return hasPrefix("/") ? self : "/\(self)"
+    /// RFC 4266 puts the item type before the selector: /0/about.txt. People also type
+    /// addresses without one, so a path that does not start with a type opens as a menu.
+    private static func target(_ path: String, isURL: Bool) -> (type: Character, selector: String) {
+        guard let type = path.first else { return ("1", "") }
+        let rest = path.dropFirst()
+        let standsAlone = rest.isEmpty || rest.hasPrefix("/") || rest.hasPrefix("%09")
+        let hasType = switch type {
+        case "0"..."9": isURL || !(rest.first?.isNumber ?? false)
+        case "h": standsAlone || rest.hasPrefix("URL:")
+        case "g", "I": standsAlone || (isURL && isImageName(rest))
+        case "T", "s", "d": standsAlone
+        default: false
+        }
+        if hasType { return (type, unescaped(String(rest))) }
+        let selector = "/" + unescaped(path)
+        // Many servers put their search at /search.
+        return (selector.contains("\t") || selector == "/search" ? "7" : "1", selector)
+    }
+
+    private static func isImageName(_ path: Substring) -> Bool {
+        ["gif", "png", "jpg", "jpeg", "bmp", "webp"].contains { path.lowercased().hasSuffix(".\($0)") }
+    }
+
+    private static func unescaped(_ text: String) -> String { text.removingPercentEncoding ?? text }
+
+    private static func escaped(_ text: String) -> String {
+        text.addingPercentEncoding(
+            withAllowedCharacters: CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
+                .union(CharacterSet(charactersIn: "%")).inverted) ?? text
     }
 }
