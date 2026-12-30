@@ -7,6 +7,18 @@ import Testing
 #if canImport(UIKit)
 import UIKit
 
+// A page that finishes loading after its test still saves to history, and that crashes once
+// the container is gone. The app keeps its container for good, so the tests do too.
+@MainActor private var testLibraries: [ModelContainer] = []
+
+@MainActor func makeTestLibrary() throws -> ModelContainer {
+    let container = try ModelContainer(
+        for: Bookmark.self, HistoryItem.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    testLibraries.append(container)
+    return container
+}
+
 @MainActor
 struct ViewSurfaceRenderingTests {
     @Test("Renders CRT, what's-new, settings, sidebar, and toolbar surfaces")
@@ -72,11 +84,7 @@ struct ViewSurfaceRenderingTests {
                 "lastSeenWhatsNewVersion": ""
             ]
         ) {
-            let container = try ModelContainer(
-                for: Bookmark.self,
-                HistoryItem.self,
-                configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-            )
+            let container = try makeTestLibrary()
             try await render(ContentView().modelContainer(container))
             try await render(BookmarksHistoryView().modelContainer(container))
             try await render(BrowserViewHarness(mode: .error).modelContainer(container))

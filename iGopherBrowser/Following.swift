@@ -250,6 +250,8 @@ final class FollowingStore {
             try FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(pages).write(to: file, options: .atomic)
+            // Linux lets other users read new files.
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         } catch {
             NSLog("Could not save followed pages: %@", error.localizedDescription)
         }

@@ -171,7 +171,9 @@ extension iGopherBrowserTests {
             LegacyLibrary.move(into: container.mainContext, from: defaults)
             XCTAssertNil(defaults.data(forKey: LegacyLibrary.key))
 
-            let context = try openLibrary(url).mainContext
+            // A context crashes once its container is gone, so hold on to the container.
+            let reopened = try openLibrary(url)
+            let context = reopened.mainContext
             let bookmarks = try context.fetch(FetchDescriptor<Bookmark>())
             let visits = try context.fetch(FetchDescriptor<HistoryItem>())
             XCTAssertEqual(bookmarks.map(\.id.uuidString), ["6B29FC40-CA47-1067-B31D-00DD010662DA"])

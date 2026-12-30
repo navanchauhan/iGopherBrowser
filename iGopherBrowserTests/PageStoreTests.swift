@@ -21,6 +21,21 @@ struct PageStoreTests {
         #expect(abs(copy.savedAt.timeIntervalSinceNow) < 5)
     }
 
+    @Test("Only this user can open the saved pages")
+    func privateFolders() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // An earlier version may have left an open folder behind.
+        let visited = folder.appendingPathComponent("Visited")
+        try FileManager.default.createDirectory(
+            at: visited, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+        _ = PageStore(folder: folder)
+        for name in ["Visited", "Kept"] {
+            let path = folder.appendingPathComponent(name).path
+            let mode = try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? NSNumber
+            #expect(mode?.intValue == 0o700)
+        }
+    }
+
     @Test("Kept pages survive a relaunch, follow later visits, and go away when removed")
     func keeping() throws {
         defer { try? FileManager.default.removeItem(at: folder) }

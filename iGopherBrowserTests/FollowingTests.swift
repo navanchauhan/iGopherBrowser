@@ -36,6 +36,8 @@ struct FollowingTests {
         let saved = FollowingStore(file: file) { try server.answer($0) }
         #expect(saved.pages == store.pages)
         #expect(saved.newPostCount == 2)
+        let mode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber
+        #expect(mode?.intValue == 0o600)
         saved.markRead(GopherLocation(host: "example.com", selector: "/phlog/two.txt", type: "0"))
         #expect(saved.pages[0].newPosts.map(\.title) == ["three"])
         saved.markRead(phlog)

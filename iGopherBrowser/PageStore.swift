@@ -48,11 +48,18 @@ final class PageStore: GopherResponseCaching {
             keptFolder = Self.folder(.applicationSupportDirectory).appendingPathComponent("Pages", isDirectory: true)
         }
         for folder in [visitedFolder, keptFolder] {
-            try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Self.createPrivateFolder(folder)
         }
         kept = ((try? files.contentsOfDirectory(at: keptFolder, includingPropertiesForKeys: nil)) ?? [])
             .compactMap { Self.read($0)?.page }
             .sorted { $0.savedAt > $1.savedAt }
+    }
+
+    /// Creates a folder only this user can open, since its files show what they read.
+    static func createPrivateFolder(_ folder: URL) throws {
+        let files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
     }
 
     /// The app's own folder. Linux shares these folders between apps.

@@ -54,7 +54,7 @@ final class iGopherBrowserUITests: XCTestCase {
     // Open the known text item. On iOS try scrolling; on macOS navigate via URL.
 #if os(macOS)
     do {
-      let urlField = app.textFields["Enter a URL"]
+      let urlField = app.textFields["url-field"]
       if urlField.waitForExistence(timeout: 5) {
         urlField.clearText(app: app)
         urlField.typeText("gopher.navan.dev:70/about_swift_gopher.md"); app.buttons["Go"].tap()
@@ -72,7 +72,7 @@ final class iGopherBrowserUITests: XCTestCase {
         collectionViewsQuery.staticTexts["About Swift-Gopher"].tap()
         if app.buttons["Back"].waitForExistence(timeout: 5) { app.buttons["Back"].tap() }
       } else {
-        let urlField = app.textFields["Enter a URL"]
+        let urlField = app.textFields["url-field"]
         if urlField.waitForExistence(timeout: 5) {
           urlField.clearText(app: app)
           urlField.typeText("gopher.navan.dev:70/about_swift_gopher.md"); app.buttons["Go"].tap()
@@ -98,7 +98,7 @@ final class iGopherBrowserUITests: XCTestCase {
     if app.buttons["Forward"].exists { app.buttons["Forward"].tap() }
 
     // Navigate directly to /igopherbrowser and open image "Screenshot"
-    let urlField = app.textFields["Enter a URL"]
+    let urlField = app.textFields["url-field"]
     if urlField.waitForExistence(timeout: 5) {
       urlField.clearText(app: app)
       urlField.typeText("gopher.navan.dev:70/igopherbrowser"); app.buttons["Go"].tap()
@@ -197,7 +197,7 @@ final class iGopherBrowserMacUITests: XCTestCase {
     }
 
     // 2) Open an image and exercise QuickLook
-    let urlField = app.textFields["Enter a URL"]
+    let urlField = app.textFields["url-field"]
     let goButton = app.buttons["Go"]
     if urlField.waitForExistence(timeout: 10) {
       // Navigate to the base directory first (not the file)
@@ -244,7 +244,7 @@ final class iGopherBrowserMacUITests: XCTestCase {
     app.launch()
 
     // Navigate to the igopherbrowser directory
-    let urlField = app.textFields["Enter a URL"]
+    let urlField = app.textFields["url-field"]
     let goButton = app.buttons["Go"]
     XCTAssertTrue(urlField.waitForExistence(timeout: 15))
     urlField.clearText(app: app)

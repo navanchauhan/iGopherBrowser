@@ -134,9 +134,7 @@ private final class FoldingScreen {
         UserDefaults.standard.set(WhatsNewConfig.currentVersion, forKey: "lastSeenWhatsNewVersion")
         UserDefaults.standard.set(false, forKey: "crtMode")
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let container = try ModelContainer(
-            for: Bookmark.self, HistoryItem.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try makeTestLibrary()
         container.mainContext.insert(Bookmark(title: "Floodgap", host: "gopher.floodgap.com", port: 70, selector: "/"))
         let session = BrowserSession()
         session.urlText = "gopher.navan.dev:70/"
