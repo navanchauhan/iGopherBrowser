@@ -542,8 +542,9 @@ struct BrowserView: View {
 
     private func completeFirstRunExperience() {
         guard !hasFinishedFirstRunTips else { return }
-        hasFinishedFirstRunTips = true
+        // ContentView shows What's New when the tips finish, unless this version is already seen.
         lastSeenWhatsNewVersion = WhatsNewConfig.currentVersion
+        hasFinishedFirstRunTips = true
     }
 
     private func performGopherRequest(
