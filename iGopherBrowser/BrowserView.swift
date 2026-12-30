@@ -40,6 +40,9 @@ func openURL(url: URL) {
 
 struct BrowserView: View {
     @Environment(\.modelContext) private var modelContext
+    #if !os(Linux)
+    @Environment(\.colorScheme) private var colorScheme
+    #endif
 
     @AppStorage("homeURL") var homeURL: URL = URL(string: "gopher://gopher.navan.dev:70/")!
     #if os(Linux)
@@ -61,7 +64,11 @@ struct BrowserView: View {
     }
 
     private var effectiveLinkColor: Color {
+        #if os(Linux)
         crtMode ? crtPhosphorColor : linkColour
+        #else
+        crtMode ? crtPhosphorColor : linkColour.readable(in: colorScheme)
+        #endif
     }
 
     private var effectiveTextColor: Color {

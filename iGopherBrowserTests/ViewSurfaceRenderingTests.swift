@@ -21,6 +21,15 @@ import UIKit
 
 @MainActor
 struct ViewSurfaceRenderingTests {
+    @Test("White links turn blue on a light page, and other colours stay")
+    func readableLinks() throws {
+        // The app reads the colour back from the preferences.
+        let white = try #require(Color(rawValue: Color.white.rawValue))
+        #expect(white.readable(in: .light) == .blue)
+        #expect(white.readable(in: .dark) == white)
+        #expect(Color.orange.readable(in: .light) == .orange)
+    }
+
     @Test("Renders CRT, what's-new, settings, sidebar, and toolbar surfaces")
     func rendersPrimarySwiftUISurfaces() async throws {
         try await render(CRTContainer {

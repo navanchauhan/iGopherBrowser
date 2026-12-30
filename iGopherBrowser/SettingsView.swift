@@ -63,6 +63,17 @@ extension Color: @retroactive RawRepresentable {
 }
 #endif
 
+#if !os(Linux)
+extension Color {
+    /// White is the saved default for links, and nobody can see it on a light page.
+    func readable(in scheme: ColorScheme) -> Color {
+        guard scheme == .light else { return self }
+        let color = resolve(in: EnvironmentValues())
+        return min(color.red, color.green, color.blue) > 0.95 ? .blue : self
+    }
+}
+#endif
+
 struct SettingsView: View {
     @Environment(\.colorScheme) var colorScheme
 
