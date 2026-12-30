@@ -8,7 +8,6 @@ import Foundation
 import GopherHelpers
 import QuickLook
 import SwiftUI
-import TelemetryDeck
 #if os(macOS) || os(Linux)
 import AppKit
 #endif
@@ -263,8 +262,7 @@ struct FileView: View {
             try Task.checkCancellation()
             loadedFile = file
             if file.fileURL.pathExtension == "bin" {
-                TelemetryDeck.signal("applicationUnableToDetectFiletype",
-                                     parameters: ["gopherURL": item.location.withoutSearchWords.displayString])
+                Telemetry.send(.unknownFileType)
             }
             #if os(Linux)
             if ["png", "gif", "jpeg", "bmp"].contains(file.fileURL.pathExtension),
@@ -332,7 +330,7 @@ struct FileView: View {
                 try await Task.detached(priority: .userInitiated) { try file.save(to: destination) }.value
                 guard loadedFile === file else { return }
                 operationMessage = "Saved to \(destination.path)"
-                TelemetryDeck.signal("applicationSavedFile", parameters: ["file": destination.lastPathComponent])
+                Telemetry.send(.savedFile)
             } catch {
                 guard loadedFile === file else { return }
                 operationMessage = "Could not save the file. \(error.localizedDescription)"

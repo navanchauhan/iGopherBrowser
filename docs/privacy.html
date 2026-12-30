@@ -10,6 +10,7 @@
     <style>
         .window { max-width: 46rem; margin: 1rem auto; }
         .window-pane { height: auto; padding: 0 1.25rem 1.25rem; line-height: 1.5; }
+        .window-pane h3 { margin: 1.25rem 0 0.5rem; font-size: 1.2rem; }
         .window-pane h2 { margin: 1.75rem 0 0.5rem; font-size: 1.5rem; }
         .window-pane li { margin-bottom: 0.4rem; }
         .window-pane, .window-pane a { overflow-wrap: anywhere; }
@@ -24,7 +25,7 @@
   <div class="window-pane">
     <p>This policy covers the iGopherBrowser app on iPhone, iPad, Mac, Apple Vision Pro and Linux. Last updated December 30, 2026.</p>
 
-    <p><strong>In short:</strong> there are no accounts and no ads, and I never sell your data. Your bookmarks, history and saved pages stay on your device. The App Store versions send usage telemetry, which includes some of the Gopher addresses you open, and you can turn it off in Settings.</p>
+    <p><strong>In short:</strong> there are no accounts and no ads, and I never sell your data. Your bookmarks, history and saved pages stay on your device. The App Store versions send usage telemetry, and you can turn it off in Settings. From version 1.3, it does not include the Gopher addresses you open. <a href="#older-versions">Older versions do send some</a>.</p>
 
     <h2>What stays on your device</h2>
     <p>The app keeps these on your device and does not send them to me:</p>
@@ -40,16 +41,27 @@
     <p>The App Store versions use <a href="https://telemetrydeck.com/privacy/">TelemetryDeck</a>, an analytics service run by TelemetryDeck GmbH in Germany and hosted in the EU. I use it to see which features are used and what goes wrong. The app sends:</p>
     <ul>
         <li><strong>When you open the app</strong>, and how often and for how long you use it.</li>
-        <li><strong>Some Gopher addresses.</strong> The address is sent when you enter one and press Go, when you use the Home button, when a page fails to load (with the error message), and when a file's type can't be recognized. Search words are removed first. Links you follow from a page are not reported unless they fail.</li>
-        <li><strong>The name of a file</strong> when you save one on a Mac. The file itself is not sent.</li>
+        <li><strong>That one of a few things happened:</strong> you pressed Go or Home, a search was no longer available, a file's type could not be recognized, or you saved a file on a Mac.</li>
+        <li><strong>That a page failed to load</strong>, with the kind of failure from a fixed list, such as "timed out" or "could not connect".</li>
         <li><strong>Device and app details</strong>, such as the model, system version, screen size, language, region, time zone, accessibility and appearance settings, and app version.</li>
         <li><strong>A scrambled identifier</strong> for your device or installation, so that several visits count as one user. It is hashed before it leaves your device. It is not your name, email address or Apple Account.</li>
     </ul>
+    <p>From version 1.3, telemetry never includes Gopher addresses, search words, file names or the text of error messages.</p>
     <p>I don't use this data to find out who you are, to show ads, or to track you across other apps and websites. TelemetryDeck says it does not store IP addresses for app telemetry.</p>
     <p>The Linux version sends no telemetry.</p>
 
+    <h3 id="older-versions">Versions before 1.3</h3>
+    <p>Older versions send more, so please update. They also send:</p>
+    <ul>
+        <li><strong>What is in the address field</strong> when you press Go or Home, when a page fails to load, or when a search is no longer available. This can include words you searched for.</li>
+        <li><strong>The address of a page or file</strong> when its type can't be recognized and, before version 1.2, when you go back to a page.</li>
+        <li><strong>The error message</strong> when a page fails to load, which can include text from the server.</li>
+        <li><strong>The name of a file</strong> when you save one on a Mac.</li>
+    </ul>
+    <p>When you update to version 1.3, the app deletes any older telemetry still waiting on your device to be sent. Telemetry that was already sent stays with TelemetryDeck, as described under <a href="#keeping">Keeping and deleting data</a>.</p>
+
     <h2>Turning telemetry off</h2>
-    <p>Open Settings in the app and turn on <strong>Opt out of anonymous telemetry</strong>. The app stops sending telemetry from then on.</p>
+    <p>Open Settings in the app and turn on <strong>Opt out of anonymous telemetry</strong>. The app stops sending telemetry from then on. From version 1.3, it also deletes any telemetry still waiting to be sent.</p>
 
     <h2>Gopher servers and other connections</h2>
     <ul>
@@ -62,10 +74,10 @@
     </ul>
     <p>Other people run most Gopher servers, and this policy does not cover what they keep.</p>
 
-    <h2>Keeping and deleting data</h2>
+    <h2 id="keeping">Keeping and deleting data</h2>
     <ul>
         <li><strong>On your device:</strong> you can delete bookmarks, followed pages and kept pages in the app. Clear History deletes your history and, from version 1.3, the copies of pages you visited. On iPhone, iPad and Apple Vision Pro, deleting the app deletes all of its data.</li>
-        <li><strong>Telemetry:</strong> it is kept for as long as it is useful for improving the app, and has no fixed deletion date. TelemetryDeck can only delete it by whole months, and nothing in it tells me which records are yours, so I can't delete one person's records on request.</li>
+        <li><strong>Telemetry:</strong> it is kept for as long as it is useful for improving the app, and has no fixed deletion date. I can only delete it by whole months, and that deletes the month for all of my apps that use TelemetryDeck, not just iGopherBrowser. TelemetryDeck says <a href="https://telemetrydeck.com/faq/analytics-data-privacy/">parts of deleted data can remain in backups for up to three months</a>. Nothing in the data tells me which records are yours, so I can't delete one person's records on request.</li>
     </ul>
 
     <h2>Apple</h2>

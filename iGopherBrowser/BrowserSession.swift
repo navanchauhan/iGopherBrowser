@@ -66,6 +66,8 @@ final class BrowserSession {
     var currentFindIndex = 0
     var isLoading = false
     var errorMessage: String?
+    /// The error behind `errorMessage`.
+    private(set) var failure: (any Error)?
     /// When the page on screen was stored, if it did not come from the server just now.
     private(set) var savedCopyDate: Date?
     /// Files opened on top of the page.
@@ -142,6 +144,7 @@ final class BrowserSession {
         urlText = location.displayString
         isLoading = true
         errorMessage = nil
+        failure = nil
 
         if source == .recent, let snapshot = snapshots[location] {
             apply(snapshot.items, for: location, clearForward: clearForward, savedAt: snapshot.savedAt)
@@ -192,6 +195,7 @@ final class BrowserSession {
             currentLocation = location
             savedCopyDate = nil
             errorMessage = error.localizedDescription
+            failure = error
             items = []
             return false
         }
@@ -276,6 +280,7 @@ final class BrowserSession {
         savedCopyDate = savedAt
         items = response
         errorMessage = nil
+        failure = nil
         currentLocation = location
         findText = ""
         currentFindIndex = 0

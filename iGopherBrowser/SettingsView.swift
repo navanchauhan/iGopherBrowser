@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import TelemetryDeck
 #if os(macOS)
 import AppKit
 #endif
@@ -244,12 +243,7 @@ struct SettingsView: View {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle("Opt out of anonymous telemetry", isOn: $telemetryOptOut)
-                            .onChange(of: telemetryOptOut) { _, newValue in
-                                TelemetryDeck.terminate()
-                                let cfg = TelemetryDeck.Config(appID: "400187ED-ADA9-4AB4-91F8-8825AD8FC67C")
-                                cfg.analyticsDisabled = newValue
-                                TelemetryDeck.initialize(config: cfg)
-                            }
+                            .onChange(of: telemetryOptOut) { _, _ in Telemetry.start() }
 
                         Text(telemetryExplanation)
                             .font(.caption)
@@ -310,12 +304,7 @@ struct SettingsView: View {
             Section {
                 Toggle("Opt out of anonymous telemetry", isOn: $telemetryOptOut)
                     .toggleStyle(.switch)
-                    .onChange(of: telemetryOptOut) { _, newValue in
-                        TelemetryDeck.terminate()
-                        let cfg = TelemetryDeck.Config(appID: "400187ED-ADA9-4AB4-91F8-8825AD8FC67C")
-                        cfg.analyticsDisabled = newValue
-                        TelemetryDeck.initialize(config: cfg)
-                    }
+                    .onChange(of: telemetryOptOut) { _, _ in Telemetry.start() }
                 Link("Privacy Policy", destination: privacyPolicyURL)
             } header: {
                 Text("Privacy")
@@ -418,7 +407,7 @@ struct SettingsView: View {
         #if os(Linux)
         "The Linux version sends no telemetry."
         #else
-        "Telemetry includes app launches, addresses you enter, pages that fail to load, and details about your device. Search words are left out."
+        "Telemetry counts app launches and a few actions, such as pressing Go, and says why a page failed to load, with details about your device. It never includes addresses, search words or file names."
         #endif
     }
 

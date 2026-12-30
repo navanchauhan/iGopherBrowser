@@ -11,7 +11,6 @@ import AppIntents
 #if canImport(UIKit)
 import UIKit
 #endif
-import TelemetryDeck
 
 #if os(Linux)
 private final class BrowserLifecycle: NSApplicationDelegate {
@@ -78,10 +77,7 @@ struct iGopherBrowserApp: App {
         #endif
         LaunchConfiguration.apply()
 
-        let configuration = TelemetryDeck.Config(
-            appID: "400187ED-ADA9-4AB4-91F8-8825AD8FC67C")
-        configuration.analyticsDisabled = UserDefaults.standard.bool(forKey: "telemetryOptOut")
-        TelemetryDeck.initialize(config: configuration)
+        Telemetry.start()
 
         // Default CRT experience for brand-new installs
         if UserDefaults.standard.object(forKey: "crtMode") == nil {
@@ -106,6 +102,6 @@ struct iGopherBrowserApp: App {
         PostNotifications.shared.start()
         #endif
 
-        TelemetryDeck.signal("applicationDidFinishLaunching")
+        Telemetry.send(.launched)
     }
 }

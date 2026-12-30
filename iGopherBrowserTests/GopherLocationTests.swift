@@ -69,13 +69,4 @@ struct GopherLocationTests {
         #expect(GopherLocation(host: "h", selector: "/v2\tcats", type: "7").request == "/v2\tcats")
         #expect(GopherLocation(host: "h", selector: "\tcats", type: "7").request == "cats")
     }
-
-    @Test("Search words stay out of telemetry", arguments: [
-        ("my secret words", "gopher.floodgap.com:70/7/v2/vs"),
-        ("example.com/7/find%09secret", "example.com:70/7/find"),
-        ("example.com/1/about", "example.com:70/about"),
-    ])
-    func searchWordsRemoved(typed: String, reported: String) {
-        #expect(GopherLocation.typed(typed).withoutSearchWords.displayString == reported)
-    }
 }
