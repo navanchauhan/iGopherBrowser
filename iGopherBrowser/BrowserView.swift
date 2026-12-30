@@ -283,6 +283,8 @@ struct BrowserView: View {
                         }
                     }
                 }
+                #if !os(Linux)
+                // ContentView's crtEffect draws these on Linux.
                 .overlay {
                     if crtMode {
                         if crtScanlines {
@@ -293,6 +295,7 @@ struct BrowserView: View {
                         }
                     }
                 }
+                #endif
                 #if os(iOS)
                     iOSToolbarView(
                         url: $session.urlText,

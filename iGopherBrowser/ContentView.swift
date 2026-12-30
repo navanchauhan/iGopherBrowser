@@ -42,6 +42,10 @@ struct ContentView: View {
     @State private var columnVisibility = NavigationSplitViewVisibility.all
 
     @AppStorage("crtMode") var crtMode: Bool = false
+    #if os(Linux)
+    @AppStorage("crtScanlines") private var crtScanlines = true
+    @AppStorage("crtVignette") private var crtVignette = true
+    #endif
     @AppStorage("crtPhosphorColor") private var crtPhosphorColor: String = CRTPhosphorColor.green.rawValue
     @AppStorage("hasFinishedFirstRunTips") private var hasFinishedFirstRunTips: Bool = false
     @AppStorage("lastSeenWhatsNewVersion") private var lastSeenWhatsNewVersion: String = ""
