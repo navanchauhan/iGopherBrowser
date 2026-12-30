@@ -365,8 +365,11 @@ final class BrowserEndToEndTests: XCTestCase {
         app.launchArguments.append("-uiTestingNotifiesAboutPosts")
         app.launch()
         XCTAssertTrue(app.buttons["home-button"].waitForExistence(timeout: 10))
-        // The check is scheduled when the app leaves the screen.
-        XCUIDevice.shared.press(.home)
+        // The check is scheduled when the app leaves the screen. A press of the Home button does
+        // nothing on the iPhone Duo simulator, so another app takes its place.
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        defer { settings.terminate() }
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10)
             || app.state == .runningBackgroundSuspended)
         app.activate()
