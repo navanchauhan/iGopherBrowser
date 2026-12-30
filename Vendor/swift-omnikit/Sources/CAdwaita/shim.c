@@ -3088,6 +3088,8 @@ static void omni_install_css_once(void) {
     ".omni-plain-list row.omni-action-list-row { min-height: 24px; border-bottom: 1px solid @borders; }"
     ".omni-plain-list row:hover { background: transparent; }"
     ".omni-plain-list label { padding: 0 16px; font-family: 'DejaVu Sans Mono', 'Liberation Mono', Consolas, Menlo, Monaco, 'SF Mono', 'SFMono-Regular', monospace; font-size: 12px; font-weight: 400; }"
+    ".omni-plain-list row > box { padding: 0 16px; }"
+    ".omni-plain-list row > box > label { padding: 0; }"
     ".omni-list-row-button { min-height: 24px; padding: 0; border-radius: 0; border: 0; background: transparent; background-color: transparent; box-shadow: none; }"
     ".omni-list-row-button:hover { background: alpha(@view_fg_color,0.06); }"
     ".omni-list-row-button label { padding: 0 16px; font-family: 'DejaVu Sans Mono', 'Liberation Mono', Consolas, Menlo, Monaco, 'SF Mono', 'SFMono-Regular', monospace; font-size: 12px; font-weight: 400; }"
@@ -8545,14 +8547,16 @@ void omni_adw_list_row_set_symbol(OmniAdwNode *list, int32_t index, const char *
   if (!GTK_IS_LIST_BOX(list->widget)) return;
   GtkListBoxRow *row = gtk_list_box_get_row_at_index(GTK_LIST_BOX(list->widget), index);
   if (!row) return;
-  GtkWidget *button = gtk_list_box_row_get_child(row);
-  if (!GTK_IS_BUTTON(button)) return;
-  GtkWidget *label = gtk_button_get_child(GTK_BUTTON(button));
+  // Rows without an action hold their label directly.
+  GtkWidget *child = gtk_list_box_row_get_child(row);
+  GtkButton *button = GTK_IS_BUTTON(child) ? GTK_BUTTON(child) : NULL;
+  GtkWidget *label = button ? gtk_button_get_child(button) : child;
   if (!GTK_IS_LABEL(label)) return;
   GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   gtk_box_append(GTK_BOX(box), gtk_image_new_from_icon_name(icon));
   g_object_ref(label);
-  gtk_button_set_child(GTK_BUTTON(button), box);
+  if (button) gtk_button_set_child(button, box);
+  else gtk_list_box_row_set_child(row, box);
   gtk_box_append(GTK_BOX(box), label);
   g_object_unref(label);
 }

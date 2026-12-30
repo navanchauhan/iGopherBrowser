@@ -2056,7 +2056,6 @@ enum AdwaitaNodeBuilder {
 
         func appendRow(label: String, actionID: Int?, depth: Int, node: SemanticNode, inheritedForeground: String?) {
             let font = rowFont(in: node)
-            let symbol = actionID != nil ? firstImageSymbol(in: node) : nil
             rows.append(SimpleListRow(
                 label: label,
                 actionID: actionID,
@@ -2066,7 +2065,7 @@ enum AdwaitaNodeBuilder {
                 fontItalic: font.italic,
                 foregroundCSSClass: foregroundCSSClass(in: node) ?? inheritedForeground,
                 isPlainText: actionID == nil && isPlainTextRow(node),
-                symbol: symbol
+                symbol: firstImageSymbol(in: node)
             ))
         }
 
