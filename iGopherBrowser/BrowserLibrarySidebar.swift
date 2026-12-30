@@ -3,7 +3,6 @@ import SwiftUI
 
 /// Quick access to saved pages and recent visits on a spacious display.
 struct BrowserLibrarySidebar: View {
-    @AppStorage("homeURL") private var homeURL = URL(string: "gopher://gopher.navan.dev:70/")!
     @Query(sort: \Bookmark.dateAdded, order: .reverse) private var bookmarks: [Bookmark]
     @Query(sort: \HistoryItem.visitedAt, order: .reverse) private var history: [HistoryItem]
 
@@ -13,16 +12,6 @@ struct BrowserLibrarySidebar: View {
 
     var body: some View {
         List {
-            Section {
-                Button {
-                    let home = GopherLocation(homeURL.absoluteString)
-                    open(host: home.host, port: home.port, selector: home.selector)
-                } label: {
-                    Label("Home", systemImage: "house")
-                }
-                .accessibilityIdentifier("sidebar-home-button")
-            }
-
             Section("Bookmarks") {
                 if bookmarks.isEmpty {
                     Text("Save a page with the bookmark button.")
@@ -75,6 +64,7 @@ struct BrowserLibrarySidebar: View {
             recentVisits = HistoryItem.recentUniqueVisits(from: visits, limit: 10)
         }
         .listStyle(.sidebar)
+        .accessibilityIdentifier("library-sidebar")
         .navigationTitle("Library")
         .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 340)
     }

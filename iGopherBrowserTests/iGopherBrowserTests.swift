@@ -120,6 +120,14 @@ extension iGopherBrowserTests {
         XCTAssertEqual(historyItem.urlString, "example.com:71/docs")
     }
 
+    func testRecentVisitsListAFrontPageOnce() async {
+        let visits = ["/", "", "/maps", "/maps/"].map {
+            HistoryItem(title: $0, host: "sdf.org", port: 70, selector: $0)
+        }
+        XCTAssertEqual(
+            HistoryItem.recentUniqueVisits(from: visits, limit: 10).map(\.selector), ["/", "/maps", "/maps/"])
+    }
+
     func testSidebarView_buildsBody_andOnSelect() async {
         let leaf = GopherNode(host: "h", port: 70, selector: "/a", message: "Leaf", item: nil, children: nil)
         let root = GopherNode(host: "h", port: 70, selector: "/", message: "Root", item: nil, children: [leaf])

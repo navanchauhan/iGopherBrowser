@@ -48,6 +48,7 @@ struct WhatsNewView: View {
     let dismissTitle: String
     let onPrimaryAction: (() -> Void)?
     let onDismiss: () -> Void
+    @AppStorage("crtMode") private var crtMode = false
 
     var body: some View {
         NavigationStack {
@@ -86,6 +87,7 @@ struct WhatsNewView: View {
                 Text(dismissTitle)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, continueButtonVerticalPadding)
+                    .foregroundStyle(crtMode ? .black : .white)
             }
             #if os(iOS)
                 .buttonStyle(.glassProminent)
@@ -113,10 +115,10 @@ struct WhatsNewView: View {
                 Image(systemName: feature.iconSystemName)
                     .font(.title3)
                     .frame(width: 32, height: 32)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(.tint)
                     .background {
                         Circle()
-                            .fill(Color.accentColor.opacity(0.1))
+                            .fill(.tint.opacity(0.1))
                     }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(feature.title)

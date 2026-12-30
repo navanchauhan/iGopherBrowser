@@ -81,6 +81,17 @@ struct GopherPageLayout: Equatable, Sendable {
 import CoreText
 import SwiftUI
 
+extension EnvironmentValues {
+    /// The space on each side of a page. Links, text and the address field share it.
+    var pageMargin: CGFloat {
+        #if os(iOS)
+        horizontalSizeClass == .regular ? 24 : 16
+        #else
+        16
+        #endif
+    }
+}
+
 /// Sizes the monospaced text of a page so that its columns fill the width of the screen.
 struct TextGrid: Equatable {
     /// SF Mono measurements, in units of the font size.

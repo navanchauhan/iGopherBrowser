@@ -182,14 +182,14 @@ final class BrowserEndToEndTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 10))
 
-        let startsWithSidebar = app.buttons["sidebar-home-button"].exists
+        let startsWithSidebar = app.descendants(matching: .any)["library-sidebar"].firstMatch.exists
         XCUIDevice.shared.orientation = .landscapeLeft
-        guard !startsWithSidebar, app.buttons["sidebar-home-button"].waitForExistence(timeout: 5) else {
+        guard !startsWithSidebar, app.descendants(matching: .any)["library-sidebar"].firstMatch.waitForExistence(timeout: 5) else {
             throw XCTSkip("This device uses the same layout in both orientations.")
         }
         XCTAssertTrue(text.waitForExistence(timeout: 5))
         XCUIDevice.shared.orientation = .portrait
-        XCTAssertTrue(app.buttons["sidebar-home-button"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["library-sidebar"].firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertTrue(text.waitForExistence(timeout: 5))
 
         app.buttons["BackButton"].tap()

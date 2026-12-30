@@ -166,7 +166,7 @@ struct SettingsView: View {
                         .disabled(crtMode)
 
                         if crtMode {
-                            Text("Link and accent colours have no visible effect while CRT Mode is enabled.")
+                            Text("CRT Mode uses the phosphor colour for links and accents.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -308,7 +308,7 @@ struct SettingsView: View {
                 .disabled(crtMode)
 
                 if crtMode {
-                    Text("Link and accent colours have no visible effect while CRT Mode is enabled.")
+                    Text("CRT Mode uses the phosphor colour for links and accents.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

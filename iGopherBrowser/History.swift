@@ -32,7 +32,9 @@ final class HistoryItem {
         var seen = Set<String>()
         var result: [HistoryItem] = []
         for visit in visits {
-            guard seen.insert("\(visit.host):\(visit.port)\t\(visit.selector)").inserted else { continue }
+            // A server's front page is the same page with or without the slash.
+            let selector = visit.selector == "/" ? "" : visit.selector
+            guard seen.insert("\(visit.host):\(visit.port)\t\(selector)").inserted else { continue }
             result.append(visit)
             if result.count == limit { break }
         }
