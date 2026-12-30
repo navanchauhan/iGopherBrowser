@@ -27,11 +27,11 @@ final class Bookmark {
     }
 
     var urlString: String {
-        "\(host):\(port)\(selector)"
+        GopherLocation(host: host, port: port, selector: selector).displayString
     }
 
     var gopherURL: String {
-        "gopher://\(host):\(port)\(selector)"
+        GopherLocation(host: host, port: port, selector: selector).gopherURL.absoluteString
     }
 }
 

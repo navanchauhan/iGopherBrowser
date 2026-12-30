@@ -100,6 +100,8 @@ final class BrowserEndToEndTests: XCTestCase {
         XCTAssertTrue(historyRow.waitForExistence(timeout: 10))
         XCTAssertTrue(historyRow.label.contains("/docs"))
         historyRow.tap()
+        // On iPad the page shows behind the sheet, so wait until the sheet is gone.
+        XCTAssertTrue(app.buttons["bookmarks-history-done-button"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Nested directory"].waitForExistence(timeout: 10))
 
         app.buttons["bookmarks-history-button"].tap()
@@ -128,6 +130,28 @@ final class BrowserEndToEndTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Nested directory"].waitForExistence(timeout: 10))
     }
 
+    /// Keeps pictures of a drawing in the test report, to compare devices.
+    func testDrawingScreenshots() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let field = app.textFields["url-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        replaceText(in: field, with: "127.0.0.1:\(server.port)/art")
+        app.buttons["go-button"].tap()
+        let row = app.staticTexts.matching(identifier: "gopher-info-row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        for (name, orientation) in [("portrait", UIDeviceOrientation.portrait), ("landscape", .landscapeLeft)] {
+            XCUIDevice.shared.orientation = orientation
+            sleep(2)
+            let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            picture.name = "drawing-\(name)"
+            picture.lifetime = .keepAlways
+            add(picture)
+            // The widest row keeps its full width inside the window.
+            let widest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "╔")).firstMatch
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(widest.frame))
+        }
+    }
+
     func testFilePreviewRawAndLoadingSurfaces() throws {
         loadFixtureRoot()
 
@@ -146,13 +170,56 @@ final class BrowserEndToEndTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["RAW BINARY PAYLOAD"].waitForExistence(timeout: 10))
     }
 
-    func testSearchDeepLinkUnknownAndErrorSurfaces() throws {
+    /// Rotating a large iPhone switches between the compact and regular layouts, which is
+    /// what folding iPhone Duo does.
+    func testChangingLayoutKeepsOpenFileAndSheet() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        loadFixtureRoot()
+        XCTAssertTrue(app.staticTexts["About Fixture"].waitForExistence(timeout: 10))
+        app.buttons["gopher-text-row"].firstMatch.tap()
+        let text = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Findable needle")
+        ).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+
+        let startsWithSidebar = app.buttons["sidebar-home-button"].exists
+        XCUIDevice.shared.orientation = .landscapeLeft
+        guard !startsWithSidebar, app.buttons["sidebar-home-button"].waitForExistence(timeout: 5) else {
+            throw XCTSkip("This device uses the same layout in both orientations.")
+        }
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.buttons["sidebar-home-button"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+
+        app.buttons["BackButton"].tap()
+        XCTAssertTrue(app.staticTexts["Welcome to Fixture Gopher"].waitForExistence(timeout: 10))
+        app.buttons["bookmarks-history-button"].tap()
+        XCTAssertTrue(app.buttons["bookmarks-history-done-button"].waitForExistence(timeout: 10))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCTAssertTrue(app.buttons["bookmarks-history-done-button"].exists)
+    }
+
+    func testSearchDeepLinkSessionAndErrorSurfaces() throws {
         loadFixtureRoot()
 
         scrollUntilStaticTextExists("Unknown Fixture")
         XCTAssertTrue(app.staticTexts["Unknown Fixture"].exists)
-        app.buttons["gopher-unknown-row"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Not found")).firstMatch.waitForExistence(timeout: 10))
+        // RFC 1436 error rows are messages, not links.
+        XCTAssertFalse(app.buttons["Unknown Fixture"].exists)
+
+        app.buttons["gopher-session-row"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["example.com port 23"].waitForExistence(timeout: 10))
+        app.buttons["session-done-button"].tap()
+
+        // An RFC 4266 address can point straight at a file.
+        replaceText(in: app.textFields["url-field"], with: "gopher://127.0.0.1:\(server.port)/0/about.txt")
+        app.buttons["go-button"].tap()
+        let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Findable needle")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 10))
 
         replaceText(in: app.textFields["url-field"], with: "127.0.0.1:\(server.port)/search")
         app.buttons["go-button"].tap()

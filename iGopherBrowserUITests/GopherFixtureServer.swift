@@ -52,9 +52,26 @@ final class GopherFixtureServer {
                 "IImage Fixture\t/image.png\t127.0.0.1\t\(port)",
                 "9Binary Fixture\t/binary.bin\t127.0.0.1\t\(port)",
                 "3Unknown Fixture\t/unknown\t127.0.0.1\t\(port)",
+                "8Telnet Fixture\tguest\texample.com\t23",
                 "1Slow Directory\t/slow\t127.0.0.1\t\(port)",
                 "hHTTP Link\tURL:https://example.com\t127.0.0.1\t\(port)"
             ])
+        case "/art":
+            return menu([
+                #" ad88888ba                     88    ad88"#,
+                #"d8"     "8b                    ""   d8"     ,d"#,
+                #"Y8,                                 88      88"#,
+                #"`Y8aaaaa,   8b      db      d8 88 MM88MMM MM88MMM"#,
+                #"  `"""""8b, `8b    d88b    d8' 88   88      88"#,
+                #"        `8b  `8b  d8'`8b  d8'  88   88      88"#,
+                #"Y8a     a8P   `8bd8'  `8bd8'   88   88      88,"#,
+                #" "Y88888P"      YP      YP     88   88      "Y888"#,
+                "",
+                "╔" + String(repeating: "═", count: 72) + "╗",
+                "║" + String(repeating: "░▒▓█▓▒", count: 12) + "║",
+                "║" + String(repeating: "▄▀", count: 36) + "║",
+                "╚" + String(repeating: "═", count: 72) + "╝",
+            ].map { "i\($0)\tfake\tlocalhost\t\(port)" } + ["1Documents\t/docs\t127.0.0.1\t\(port)"])
         case "/docs":
             return menu([
                 "iNested directory\tfake\tlocalhost\t\(port)",

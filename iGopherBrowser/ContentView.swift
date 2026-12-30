@@ -15,7 +15,7 @@ struct GopherNode: Identifiable, Equatable {
     }
 
     var id: String {
-        "\(host):\(port):\(normalizedSelector)"
+        "\(host):\(port):\(selector == "/" ? "" : selector)"
     }
 
     var host: String
@@ -24,22 +24,23 @@ struct GopherNode: Identifiable, Equatable {
     var message: String?
     let item: GopherItem?
     var children: [GopherNode]?
-
-    private var normalizedSelector: String {
-        selector.isEmpty || selector == "/" ? "/" : selector.hasPrefix("/") ? selector : "/\(selector)"
-    }
 }
 
 struct ContentView: View {
 
     @State public var hosts: [GopherNode] = []
     @State private var selectedNode: GopherNode?
-    @State private var browserSession = BrowserSession()
+    @State var browserSession = BrowserSession()
     #if os(iOS)
+    @State private var compactColumn = NavigationSplitViewColumn.detail
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
-
+    // Below this width the sidebar would cover the page, for example on iPhone Duo opened
+    // in portrait.
+    @State private var isNarrow = true
+    @State private var columnVisibility = NavigationSplitViewVisibility.detailOnly
+    #else
     @State private var columnVisibility = NavigationSplitViewVisibility.all
+    #endif
 
     @AppStorage("crtMode") var crtMode: Bool = false
     @AppStorage("crtPhosphorColor") private var crtPhosphorColor: String = CRTPhosphorColor.green.rawValue
@@ -62,18 +63,24 @@ struct ContentView: View {
             // Main content
             Group {
                 #if os(iOS)
-                    if horizontalSizeClass == .regular {
-                        NavigationSplitView(columnVisibility: $columnVisibility) {
-                            BrowserLibrarySidebar { node in
-                                selectedNode = node
-                            }
-                        } detail: {
-                            BrowserView(hosts: $hosts, selectedNode: $selectedNode, session: browserSession)
+                    // One split view for every size. Switching between two containers would
+                    // discard the open page and any sheet each time iPhone Duo folds.
+                    NavigationSplitView(
+                        columnVisibility: $columnVisibility,
+                        preferredCompactColumn: $compactColumn
+                    ) {
+                        BrowserLibrarySidebar { node in
+                            selectedNode = node
+                            compactColumn = .detail
                         }
-                        .navigationSplitViewStyle(.balanced)
-                    } else {
+                    } detail: {
                         BrowserView(hosts: $hosts, selectedNode: $selectedNode, session: browserSession)
                     }
+                    .navigationSplitViewStyle(.balanced)
+                    .onGeometryChange(for: Bool.self) { $0.size.width < 700 } action: { isNarrow = $0 }
+                    .onChange(of: isNarrow) { updateSidebar() }
+                    // The system shows the sidebar again when the display unfolds.
+                    .onChange(of: horizontalSizeClass) { updateSidebar() }
                 #else
                     NavigationSplitView(columnVisibility: $columnVisibility) {
                         SidebarView(
@@ -120,6 +127,12 @@ struct ContentView: View {
             evaluateWhatsNewPresentation()
         }
     }
+
+    #if os(iOS)
+    private func updateSidebar() {
+        columnVisibility = isNarrow ? .detailOnly : .all
+    }
+    #endif
 
     private func evaluateWhatsNewPresentation() {
         guard hasFinishedFirstRunTips else {

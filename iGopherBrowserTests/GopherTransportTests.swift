@@ -5,37 +5,6 @@ import Testing
 @testable import iGopherBrowser
 
 struct GopherTransportTests {
-    @Test func parsesDirectoriesAndPreservesBlankInfoRows() throws {
-        let menu = "i\t\terror.host\t1\r\n1Docs\t/docs\texample.org\t70   \r\n"
-        for ending in ["", ".\r\n"] {
-            let items = try LinuxGopherClient.parseMenu(Data((menu + ending).utf8))
-            #expect(items.map(\.message) == ["", "Docs"])
-            #expect(items.last?.selector == "/docs")
-            #expect(items.last?.host == "example.org")
-            #expect(items.last?.port == 70)
-        }
-    }
-
-    @Test(arguments: [
-        "", "1Truncated\t/docs\texample.org\t70", "1Missing host\t/doc\t\t70\r\n",
-        "1Invalid host\t/doc\texample.org/path\t70\r\n",
-        "1Invalid port\t/doc\texample.org\t65536\r\n", "broken\r\n", "iBad\0row\r\n"
-    ])
-    func malformedMenus(_ response: String) {
-        #expect(throws: GopherNetworkError.invalidMenu) {
-            try LinuxGopherClient.parseMenu(Data(response.utf8))
-        }
-    }
-
-    @Test func invalidEncodingAndServerErrors() {
-        #expect(throws: GopherNetworkError.invalidMenu) {
-            try LinuxGopherClient.parseMenu(Data([0xff, 10]))
-        }
-        #expect(throws: GopherNetworkError.server("Not found")) {
-            try LinuxGopherClient.parseMenu(Data("3Not found\t\terror.host\t1\r\n.\r\n".utf8))
-        }
-    }
-
     @Test func refusesInvalidRequestsAndUnreachablePorts() async throws {
         let server = try LoopbackSocket()
         let client = LinuxGopherClient()

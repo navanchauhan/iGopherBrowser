@@ -56,6 +56,9 @@ struct FileView: View {
     @State private var previewImage: Image?
     #else
     @State private var previewURL: URL?
+    @State private var textWidth: CGFloat = 0
+    @Environment(\.displayScale) private var displayScale
+    @ScaledMetric(relativeTo: .caption) private var textScale: CGFloat = 1
     #endif
     @AppStorage("crtMode") var crtMode: Bool = false
     @AppStorage("crtPhosphorColor") var crtPhosphorColorRaw: String = CRTPhosphorColor.green.rawValue
@@ -99,10 +102,13 @@ struct FileView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(file.textChunks.indices, id: \.self) { index in
-                                previewText(file.textChunks[index])
+                                previewChunk(file.textChunks[index], columns: file.textColumns)
                             }
                         }
                     }
+                    #if !os(Linux)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
+                    #endif
                 } else {
                     binaryPreview(file)
                 }
@@ -121,9 +127,35 @@ struct FileView: View {
         #endif
     }
 
+    #if os(Linux)
+    private func previewChunk(_ chunk: GopherTextChunk, columns: Int) -> some View {
+        previewText(chunk.text)
+    }
+    #else
+    @ViewBuilder
+    private func previewChunk(_ chunk: GopherTextChunk, columns: Int) -> some View {
+        let grid = TextGrid(width: textWidth, scale: displayScale, textScale: textScale)
+        let size = chunk.drawnColumns.map(grid.size) ?? grid.proseSize(columns: columns)
+        let text = previewText(TextGrid.aligned(chunk.text, size: size), size: size)
+            .fixedSize(horizontal: chunk.drawnColumns != nil, vertical: true)
+        if chunk.isSolid, #available(iOS 26, macOS 26, visionOS 26, *) {
+            text.lineHeight(.exact(points: grid.rowHeight(size: size, solid: true)))
+        } else {
+            text
+        }
+    }
+
+    private func previewText(_ text: AttributedString, size: CGFloat) -> some View {
+        styled(Text(text).font(.system(size: size, design: .monospaced)))
+    }
+    #endif
+
     private func previewText(_ text: String) -> some View {
-        Text(text)
-            .font(.system(.body, design: .monospaced))
+        styled(Text(text).font(.system(.body, design: .monospaced)))
+    }
+
+    private func styled(_ text: Text) -> some View {
+        text
             .foregroundStyle(textColor)
             .shadow(color: crtMode ? textColor.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
             .textSelection(.enabled)

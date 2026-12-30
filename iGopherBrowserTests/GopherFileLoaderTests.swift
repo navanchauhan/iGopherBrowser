@@ -15,7 +15,7 @@ struct GopherFileLoaderTests {
     func normalizesText() throws {
         let file = try GopherFileLoader.loadedFile(
             from: Data("first\r\nsecond".utf8), displayName: "about.txt", parsedTypeIsText: true)
-        #expect(file.textChunks == ["first\nsecond"])
+        #expect(file.textChunks.map(\.text) == ["first\nsecond"])
     }
 
     @Test("Chunks text files and writes a temp file")
@@ -37,7 +37,7 @@ struct GopherFileLoaderTests {
         let file = try GopherFileLoader.loadedFile(
             from: Data("..first\r\n..second\r\n.\r\n".utf8), displayName: "guide.txt", parsedTypeIsText: true)
         #expect(file.data == Data(".first\r\n.second\r\n".utf8))
-        #expect(file.textChunks == [".first\n.second\n"])
+        #expect(file.textChunks.map(\.text) == [".first\n.second\n"])
     }
 
     @Test("Empty responses, Gopher errors and binary text do not produce previews")
@@ -112,7 +112,7 @@ struct GopherFileLoaderTests {
             let file = try GopherFileLoader.loadedFile(from: bytes, displayName: "../readme", parsedTypeIsText: true)
             preview = file.fileURL
             #expect(!file.suggestedName.contains("/"))
-            #expect(file.textChunks.first?.utf8.count == GopherFileLoader.textPreviewLimit)
+            #expect(file.textChunks.first?.text.utf8.count == GopherFileLoader.textPreviewLimit)
             #expect(file.rawPreview.count == 4096)
             #expect(throws: GopherFileError.directoryDestination) { try file.save(to: directory) }
             #expect(throws: GopherFileError.writeFailed) {

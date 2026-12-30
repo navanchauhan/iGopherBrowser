@@ -22,6 +22,15 @@ enum GopherFileError: LocalizedError, Equatable {
     }
 }
 
+/// Part of a text file that is shown at one size.
+struct GopherTextChunk: Equatable, Sendable {
+    /// The widest line of a drawing, which must not wrap. `nil` for paragraphs.
+    var drawnColumns: Int?
+    /// The rows of a block drawing must touch.
+    var isSolid = false
+    var text = ""
+}
+
 final class LoadedGopherFile: Sendable {
     #if os(Linux)
     nonisolated private static let previewRoot = FileManager.default.temporaryDirectory
@@ -34,12 +43,16 @@ final class LoadedGopherFile: Sendable {
 
     let fileURL: URL
     let data: Data
-    let textChunks: [String]
+    let textChunks: [GopherTextChunk]
+    /// The number of columns that sets the text size of the file.
+    let textColumns: Int
     let suggestedName: String
 
-    nonisolated fileprivate init(data: Data, type: String, displayName: String, textChunks: [String]) throws {
+    nonisolated fileprivate init(data: Data, type: String, displayName: String,
+                                 textChunks: [GopherTextChunk], textColumns: Int) throws {
         self.data = data
         self.textChunks = textChunks
+        self.textColumns = textColumns
         let invalid = CharacterSet(charactersIn: "/\\?%*|:\"<>").union(.controlCharacters)
         let name = displayName.components(separatedBy: invalid).joined(separator: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: ".")))
@@ -121,7 +134,8 @@ struct GopherFileLoader {
             }
         }
         var data = response
-        var chunks: [String] = []
+        var chunks: [GopherTextChunk] = []
+        var columns = 0
         var type = parsedTypeIsText ? "txt" : determineFileType(data: data) ?? "bin"
         if parsedTypeIsText {
             guard !data.contains(0) else { throw GopherFileError.binaryText }
@@ -141,12 +155,10 @@ struct GopherFileLoader {
                     data = result
                 }
             }
-            let string = String(decoding: data.prefix(textPreviewLimit), as: UTF8.self)
-                .replacingOccurrences(of: "\r\n", with: "\n")
-            let lines = string.components(separatedBy: .newlines)
-            chunks = stride(from: 0, to: lines.count, by: 100).map {
-                lines[$0..<min($0 + 100, lines.count)].joined(separator: "\n")
-            }
+            let lines = textLines(data)
+            let layout = GopherPageLayout(lines: lines)
+            chunks = textChunks(lines, layout: layout)
+            columns = layout.columns
         } else {
             if type == "wav" {
                 switch String(decoding: data.dropFirst(8).prefix(4), as: UTF8.self) {
@@ -159,7 +171,48 @@ struct GopherFileLoader {
             if type == "docx" && !displayName.lowercased().hasSuffix(".docx") { type = "zip" }
             try validate(data, type: type)
         }
-        return try LoadedGopherFile(data: data, type: type, displayName: displayName, textChunks: chunks)
+        return try LoadedGopherFile(data: data, type: type, displayName: displayName,
+                                    textChunks: chunks, textColumns: columns)
+    }
+
+    private nonisolated static func textLines(_ data: Data) -> [String] {
+        var preview = data.prefix(textPreviewLimit)
+        // Do not cut a line, and maybe a character, in half.
+        if data.count > textPreviewLimit, let end = preview.lastIndex(of: 10) { preview = preview[...end] }
+        if preview.starts(with: [0xef, 0xbb, 0xbf]) { preview = preview.dropFirst(3) }
+        let isDOSArt = GopherText.isDOSArt(preview)
+        let separator: UInt8 = preview.contains(10) ? 10 : 13
+        return preview.split(separator: separator, omittingEmptySubsequences: false).map { line in
+            GopherText.clean(GopherText.decode(line.last == 13 ? line.dropLast() : line, isDOSArt: isDOSArt))
+        }
+    }
+
+    private nonisolated static func textChunks(_ lines: [String], layout: GopherPageLayout) -> [GopherTextChunk] {
+        var chunks: [GopherTextChunk] = []
+        var current = GopherTextChunk()
+        var pending: [String] = []
+        func finish() {
+            guard !pending.isEmpty else { return }
+            current.text = pending.joined(separator: "\n")
+            chunks.append(current)
+            pending = []
+        }
+        for (row, line) in lines.enumerated() {
+            var next = GopherTextChunk()
+            if let columns = layout.drawn[row] {
+                next.drawnColumns = max(columns, layout.columns)
+                next.isSolid = layout.solid.contains(row)
+            } else if line.allSatisfy(\.isWhitespace) {
+                next = current
+            }
+            if pending.count == 100 || next.drawnColumns != current.drawnColumns || next.isSolid != current.isSolid {
+                finish()
+                current = next
+            }
+            pending.append(line)
+        }
+        finish()
+        return chunks
     }
 
     // Gopher has no content length. Check mandatory end markers for formats that provide one.

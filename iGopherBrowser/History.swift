@@ -32,7 +32,7 @@ final class HistoryItem {
         var seen = Set<String>()
         var result: [HistoryItem] = []
         for visit in visits {
-            guard seen.insert(visit.urlString).inserted else { continue }
+            guard seen.insert("\(visit.host):\(visit.port)\t\(visit.selector)").inserted else { continue }
             result.append(visit)
             if result.count == limit { break }
         }
@@ -40,7 +40,7 @@ final class HistoryItem {
     }
 
     var urlString: String {
-        "\(host):\(port)\(selector)"
+        GopherLocation(host: host, port: port, selector: selector).displayString
     }
 }
 

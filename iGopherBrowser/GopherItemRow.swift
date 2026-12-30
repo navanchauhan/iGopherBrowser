@@ -11,79 +11,142 @@ struct GopherItemRow: View {
     let linkColor: Color
     let textColor: Color
     let crtMode: Bool
+    var index = 0
+    var layout = GopherPageLayout()
+    var availableWidth: CGFloat = 0
     let openDirectory: (GopherItem) -> Void
     let openSearch: (GopherItem) -> Void
     let openExternalURL: (URL) -> Void
-    let openUnknown: (GopherItem) -> Void
+    let openSession: (GopherItem) -> Void
+
+    #if !os(Linux)
+    @Environment(\.displayScale) private var displayScale
+    @ScaledMetric(relativeTo: .caption) private var textScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = Self.defaultBodySize
+
+    #if os(macOS)
+    private static let defaultBodySize: CGFloat = 13
+    #else
+    private static let defaultBodySize: CGFloat = 17
+    #endif
+
+    private var grid: TextGrid {
+        TextGrid(width: availableWidth - 32, scale: displayScale, textScale: textScale)
+    }
+
+    // Links grow with the page, but stay easy to read and tap on a narrow screen.
+    private var linkSize: CGFloat { max(bodySize, grid.proseSize(columns: layout.columns)) }
+    #endif
 
     var body: some View {
         switch item.parsedItemType {
         case .info:
-            Text(item.message)
-                .font(.system(.caption, design: .monospaced))
+            infoText
                 .foregroundStyle(textColor)
                 .shadow(color: crtMode ? textColor.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
-                #if os(Linux)
                 .listRowSeparator(.hidden)
-                #else
-                .frame(maxWidth: .infinity, minHeight: 16, alignment: .leading)
-                .listRowSeparator(.hidden)
+                #if !os(Linux)
                 .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                 #endif
                 .accessibilityIdentifier("gopher-info-row")
+        case .error:
+            rowLabel(systemImage: "exclamationmark.triangle", title: item.message, color: textColor)
+                .accessibilityIdentifier("gopher-error-row")
         case .directory:
-            rowButton(systemImage: "folder", title: item.message) {
-                openDirectory(item)
-            }
-            .accessibilityIdentifier("gopher-directory-row")
+            rowButton(systemImage: "folder") { openDirectory(item) }
+                .accessibilityIdentifier("gopher-directory-row")
         case .search:
-            rowButton(systemImage: "magnifyingglass", title: item.message) {
-                openSearch(item)
-            }
-            .accessibilityIdentifier("gopher-search-row")
+            rowButton(systemImage: "magnifyingglass") { openSearch(item) }
+                .accessibilityIdentifier("gopher-search-row")
         case .text:
             NavigationLink(destination: FileView(item: item)) {
-                rowLabel(systemImage: "doc.plaintext", title: item.message)
+                rowLabel(systemImage: "doc.plaintext", title: item.message, color: linkColor)
             }
             .accessibilityIdentifier("gopher-text-row")
+        case .nameserver, .telnet, .tn3270Session:
+            rowButton(systemImage: "terminal") { openSession(item) }
+                .accessibilityIdentifier("gopher-session-row")
         default:
-            if item.selector.hasPrefix("URL:"),
-               let url = URL(string: item.selector.replacingOccurrences(of: "URL:", with: "")) {
-                rowButton(systemImage: "link", title: item.message) {
-                    openExternalURL(url)
-                }
-                .accessibilityIdentifier("gopher-external-link-row")
-            } else if [.doc, .image, .gif, .movie, .sound, .bitmap, .binary].contains(item.parsedItemType) {
+            if item.selector.hasPrefix("URL:"), let url = URL(string: String(item.selector.dropFirst(4))) {
+                rowButton(systemImage: "link") { openExternalURL(url) }
+                    .accessibilityIdentifier("gopher-external-link-row")
+            } else {
                 NavigationLink(destination: FileView(item: item)) {
-                    rowLabel(systemImage: itemToImageType(item), title: item.message)
+                    rowLabel(systemImage: itemToImageType(item), title: item.message, color: linkColor)
                 }
                 .accessibilityIdentifier("gopher-file-row")
-            } else {
-                rowButton(systemImage: "questionmark.app.dashed", title: item.message) {
-                    openUnknown(item)
-                }
-                .accessibilityIdentifier("gopher-unknown-row")
             }
         }
     }
 
-    private func rowButton(systemImage: String, title: String, action: @escaping () -> Void) -> some View {
+    @ViewBuilder
+    private var infoText: some View {
+        #if os(Linux)
+        Text(item.message)
+            .font(.system(.caption, design: .monospaced))
+        #else
+        if let columns = layout.drawn[index] {
+            let size = grid.size(columns: max(columns, layout.columns))
+            let solid = layout.solid.contains(index)
+            Text(TextGrid.aligned(item.message, size: size))
+                .font(.system(size: size, design: .monospaced))
+                .fixedSize()
+                .offset(y: grid.rowOffset(size: size, solid: solid))
+                .frame(height: grid.rowHeight(size: size, solid: solid))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            let size = grid.proseSize(columns: layout.columns)
+            Text(TextGrid.aligned(item.message, size: size))
+                .font(.system(size: size, design: .monospaced))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: grid.rowHeight(size: size, solid: false),
+                       alignment: .leading)
+        }
+        #endif
+    }
+
+    private func rowButton(systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            rowLabel(systemImage: systemImage, title: title)
+            rowLabel(systemImage: systemImage, title: item.message, color: linkColor)
         }
         .buttonStyle(.plain)
     }
 
-    private func rowLabel(systemImage: String, title: String) -> some View {
+    private func rowLabel(systemImage: String, title: String, color: Color) -> some View {
         HStack {
             Image(systemName: systemImage)
+                #if !os(Linux)
+                .frame(width: linkSize * 1.4)
+                #endif
                 .accessibilityHidden(true)
+            #if os(Linux)
             Text(title)
-            Spacer()
+            #else
+            linkTitle(title)
+            #endif
+            Spacer(minLength: 0)
         }
+        #if !os(Linux)
+        .font(.system(size: linkSize))
+        #endif
         .contentShape(Rectangle())
-        .foregroundStyle(linkColor)
-        .shadow(color: crtMode ? linkColor.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
+        .foregroundStyle(color)
+        .shadow(color: crtMode ? color.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
         .accessibilityElement(children: .combine)
     }
+
+    #if !os(Linux)
+    @ViewBuilder
+    private func linkTitle(_ title: String) -> some View {
+        if GopherPageLayout.isAligned(title) {
+            // The icon, its gap and a file row's arrow take about three characters.
+            let room = TextGrid(width: grid.width - linkSize * 3, scale: displayScale, textScale: textScale)
+            let size = min(linkSize, max(room.size(columns: layout.linkColumns), 11 * textScale))
+            Text(TextGrid.aligned(title, size: size))
+                .font(.system(size: size, design: .monospaced))
+        } else {
+            Text(title)
+        }
+    }
+    #endif
 }

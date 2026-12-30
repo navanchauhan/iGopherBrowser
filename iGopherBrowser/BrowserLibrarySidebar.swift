@@ -15,7 +15,8 @@ struct BrowserLibrarySidebar: View {
         List {
             Section {
                 Button {
-                    open(host: homeURL.host ?? "gopher.navan.dev", port: homeURL.port ?? 70, selector: homeURL.path)
+                    let home = GopherLocation(homeURL.absoluteString)
+                    open(host: home.host, port: home.port, selector: home.selector)
                 } label: {
                     Label("Home", systemImage: "house")
                 }
