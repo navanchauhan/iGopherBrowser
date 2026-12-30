@@ -150,7 +150,7 @@ struct BrowserView: View {
         session.currentLocation?.host ?? ""
     }
 
-    #if os(iOS)
+    #if os(iOS) || os(Linux)
     private var shareURL: URL {
         (session.currentLocation ?? GopherLocation(session.urlText)).shareURL(throughProxy: shareThroughProxy)
     }
@@ -571,6 +571,7 @@ struct BrowserView: View {
                 isURLFocused: $isURLFocused,
                 homeURL: homeURL,
                 shareThroughProxy: shareThroughProxy,
+                shareURL: shareURL,
                 backwardStack: session.backwardStack,
                 canGoBack: session.canGoBack,
                 forwardStack: session.forwardStack,

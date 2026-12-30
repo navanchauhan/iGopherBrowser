@@ -2580,10 +2580,6 @@ public struct TextField: View, _PrimitiveView {
             var scalar = rawScalar
             let v = scalar.value
             guard v >= 32 && v != 127 else { return }
-            if isURLField() {
-                if CharacterSet.whitespacesAndNewlines.contains(scalar) { return }
-                if let lower = UnicodeScalar(String(scalar).lowercased()) { scalar = lower }
-            }
             if shouldUppercase(scalar, in: scalars, at: cursor), let upper = UnicodeScalar(String(scalar).uppercased()) {
                 scalar = upper
             }

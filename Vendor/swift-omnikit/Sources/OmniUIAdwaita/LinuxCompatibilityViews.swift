@@ -7,6 +7,7 @@ public struct macOSToolbarView<BackwardStack: Collection, ForwardStack: Collecti
     private var isURLFocused: FocusState<Bool>.Binding
     private let homeURL: URL
     private let shareThroughProxy: Bool
+    private let pageURL: URL?
     private let canGoBack: Bool
     private let forwardStack: ForwardStack
     private let currentHost: String
@@ -26,6 +27,7 @@ public struct macOSToolbarView<BackwardStack: Collection, ForwardStack: Collecti
         isURLFocused: FocusState<Bool>.Binding,
         homeURL: URL,
         shareThroughProxy: Bool,
+        shareURL: URL? = nil,
         backwardStack: BackwardStack,
         canGoBack: Bool? = nil,
         forwardStack: ForwardStack,
@@ -45,6 +47,7 @@ public struct macOSToolbarView<BackwardStack: Collection, ForwardStack: Collecti
         self.isURLFocused = isURLFocused
         self.homeURL = homeURL
         self.shareThroughProxy = shareThroughProxy
+        self.pageURL = shareURL
         self.canGoBack = canGoBack ?? (backwardStack.count >= 2)
         self.forwardStack = forwardStack
         self.currentHost = currentHost
@@ -91,7 +94,7 @@ public struct macOSToolbarView<BackwardStack: Collection, ForwardStack: Collecti
             .accessibilityIdentifier("forward-button")
             .disabled(forwardStack.isEmpty)
 
-            TextField("Enter a URL", text: $url)
+            TextField("Search or enter an address", text: $url)
                 .focused(isURLFocused)
                 .onSubmit(onGo)
                 .submitLabel(.go)
@@ -151,6 +154,7 @@ public struct macOSToolbarView<BackwardStack: Collection, ForwardStack: Collecti
     }
 
     private var shareURL: URL {
+        if let pageURL { return pageURL }
         let raw = url.trimmingCharacters(in: .whitespacesAndNewlines)
         if shareThroughProxy {
             return URL(string: "https://gopher.navan.dev/\(raw)") ?? homeURL
