@@ -75,6 +75,8 @@ struct BookmarksHistoryView: View {
                         Button("Clear History", action: clearHistory)
                             .disabled(historyItems.isEmpty)
                             .accessibilityIdentifier("clear-history-button")
+                    } else {
+                        EditButton()
                     }
                 }
                 #endif
