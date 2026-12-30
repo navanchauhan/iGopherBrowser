@@ -274,7 +274,8 @@ final class BrowserEndToEndTests: XCTestCase {
     }
 
     private func replaceText(in field: XCUIElement, with text: String) {
-        field.tap()
+        // Tapping puts the cursor under the finger. Start from the end to delete everything.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 120))
         field.typeText(text)
     }

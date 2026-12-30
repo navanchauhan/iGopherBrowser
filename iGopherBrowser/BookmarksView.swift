@@ -118,6 +118,8 @@ struct BookmarksHistoryView: View {
                                 .lineLimit(1)
                         }
                         .padding(.vertical, 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("bookmark-row")
@@ -163,6 +165,8 @@ struct BookmarksHistoryView: View {
                                     }
                                 }
                                 .padding(.vertical, 2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("history-row")
