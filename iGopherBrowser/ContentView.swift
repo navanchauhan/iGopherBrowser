@@ -48,11 +48,20 @@ struct ContentView: View {
     @AppStorage("crtVignette") private var crtVignette = true
     #endif
     @AppStorage("crtPhosphorColor") private var crtPhosphorColor: String = CRTPhosphorColor.green.rawValue
+    @AppStorage("accentColour") private var accentColour: Color = .blue
     @AppStorage("hasFinishedFirstRunTips") private var hasFinishedFirstRunTips: Bool = false
     @AppStorage("lastSeenWhatsNewVersion") private var lastSeenWhatsNewVersion: String = ""
 
     @State private var showWhatsNew = false
-    @State private var pendingWhatsNewFeatures: [WhatsNewFeature] = []
+    private static let whatsNewFeatures = [
+        WhatsNewFeature(
+            id: "crt-mode",
+            title: "CRT Display Mode",
+            message:
+                "Immerse yourself in phosphor glow, scanlines, and subtle vignette effects for every Gopherhole. You can change the display style anytime in Settings.",
+            iconSystemName: "display"
+        )
+    ]
 
     var body: some View {
         ZStack {
@@ -110,7 +119,7 @@ struct ContentView: View {
         .preferredColorScheme(crtMode ? .dark : nil)
         .sheet(isPresented: $showWhatsNew) {
             WhatsNewView(
-                features: pendingWhatsNewFeatures,
+                features: Self.whatsNewFeatures,
                 dismissTitle: "Continue",
                 onPrimaryAction: {
                     activateCRTPreview()
@@ -124,6 +133,8 @@ struct ContentView: View {
                 .frame(width: 420, height: 520)
             #endif
         }
+        // Covers the page, the sidebar and every sheet.
+        .tint(crtMode ? (CRTPhosphorColor(rawValue: crtPhosphorColor) ?? .green).color : accentColour)
         .onAppear {
             evaluateWhatsNewPresentation()
         }
@@ -145,15 +156,6 @@ struct ContentView: View {
         }
 
         if lastSeenWhatsNewVersion != WhatsNewConfig.currentVersion {
-            pendingWhatsNewFeatures = [
-                WhatsNewFeature(
-                    id: "crt-mode",
-                    title: "CRT Display Mode",
-                    message:
-                        "Immerse yourself in phosphor glow, scanlines, and subtle vignette effects for every Gopherhole. You can change the display style anytime in Settings.",
-                    iconSystemName: "display"
-                )
-            ]
             showWhatsNew = true
         }
     }

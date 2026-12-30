@@ -21,6 +21,7 @@ struct GopherItemRow: View {
 
     #if !os(Linux)
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.pageMargin) private var margin
     @ScaledMetric(relativeTo: .caption) private var textScale: CGFloat = 1
     @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = Self.defaultBodySize
 
@@ -31,7 +32,7 @@ struct GopherItemRow: View {
     #endif
 
     private var grid: TextGrid {
-        TextGrid(width: availableWidth - 32, scale: displayScale, textScale: textScale)
+        TextGrid(width: availableWidth - margin * 2, scale: displayScale, textScale: textScale)
     }
 
     // Links grow with the page, but stay easy to read and tap on a narrow screen.
@@ -39,6 +40,15 @@ struct GopherItemRow: View {
     #endif
 
     var body: some View {
+        row
+            #if !os(Linux)
+            // The system's own row margins are zero beside the sidebar on iPhone Duo.
+            .listRowInsets(.horizontal, margin)
+            #endif
+    }
+
+    @ViewBuilder
+    private var row: some View {
         switch item.parsedItemType {
         case .info:
             infoText
@@ -46,7 +56,7 @@ struct GopherItemRow: View {
                 .shadow(color: crtMode ? textColor.opacity(0.5) : .clear, radius: crtMode ? 2 : 0)
                 .listRowSeparator(.hidden)
                 #if !os(Linux)
-                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                .listRowInsets(.vertical, 0)
                 #endif
                 .accessibilityIdentifier("gopher-info-row")
         case .error:

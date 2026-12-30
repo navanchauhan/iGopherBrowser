@@ -9,6 +9,7 @@ import UIKit
 /// Renders the browser at the sizes iPhone Duo uses. The test report keeps the pictures, and
 /// LAYOUT_IMAGES can name a folder to save them in. BrowserEndToEndTests covers keeping your place when the size class changes.
 @MainActor
+@Suite(.serialized)
 struct FoldingLayoutTests {
     @Test("The browser fills both displays", arguments: [
         ("closed-portrait", 466.0, 678.0, UIUserInterfaceSizeClass.compact),
@@ -24,9 +25,10 @@ struct FoldingLayoutTests {
         let field = try #require(screen.addressField)
         let frame = field.convert(field.bounds, to: screen.window)
         #expect(screen.window.bounds.contains(frame))
-        // The page keeps most of the width, unless a sidebar sits beside it.
+        // The page keeps most of the width, unless a sidebar sits beside it. A folded iPhone
+        // Duo simulator puts its side buttons inside the larger windows.
         let pageWidth = layout.1 >= 700 && layout.3 == .regular ? layout.1 - 340 : layout.1
-        #expect(frame.width > min(pageWidth, 720) * 0.7)
+        #expect(frame.width > min(pageWidth, 720) * 0.5)
     }
 
     @Test("The sidebar never covers the page when the display opens in portrait")
@@ -35,14 +37,25 @@ struct FoldingLayoutTests {
         defer { screen.close() }
         for turn in 0..<4 {
             try await screen.show(width: 669, height: 951, sizeClass: .regular, name: "unfolded-\(turn)")
-            let (ink, scale) = screen.inkRows()
-            #expect(CGFloat(ink.max() ?? 0) / scale > 600, "turn \(turn)")
+            try expectUncovered(screen, "turn \(turn)")
             try await screen.show(width: 466, height: 678, sizeClass: .compact, name: "folded")
         }
         try await screen.show(width: 951, height: 669, sizeClass: .regular, name: "opened-landscape")
         try await screen.show(width: 669, height: 951, sizeClass: .regular, name: "turned")
+        try expectUncovered(screen, "turned")
+    }
+
+    private func expectUncovered(_ screen: FoldingScreen, _ step: Comment) throws {
+        let field = try #require(screen.addressField)
+        #expect(field.convert(field.bounds, to: screen.window).minX < 60, step)
         let (ink, scale) = screen.inkRows()
-        #expect(CGFloat(ink.max() ?? 0) / scale > 600)
+        #expect(CGFloat(ink.max() ?? 0) >= (try artWidth(screen, scale)), step)
+    }
+
+    /// How many pixels 80 columns take on the page, less one for rounding.
+    private func artWidth(_ screen: FoldingScreen, _ scale: CGFloat) throws -> CGFloat {
+        let size = TextGrid(width: try #require(screen.textWidth), scale: scale, textScale: 1).size(columns: 80)
+        return (size * 1266 / 2048 * scale).rounded() * 80 - 1
     }
 
     /// A block of █ must come out as one solid rectangle, 80 columns wide and 12 rows tall.
@@ -52,12 +65,15 @@ struct FoldingLayoutTests {
         defer { screen.close() }
         try await screen.show(width: width, height: 800, sizeClass: .compact, name: "solid-\(Int(width))")
         let (ink, scale) = screen.inkRows()
-        let filled = ink.indices.filter { CGFloat(ink[$0]) > (width - 60) * scale }
+        let art = try artWidth(screen, scale)
+        let filled = ink.indices.filter { CGFloat(ink[$0]) >= art }
         let first = try #require(filled.first), last = try #require(filled.last)
         // Every pixel row from the first to the last is filled from edge to edge.
         #expect(filled.count == last - first + 1)
-        let grid = TextGrid(width: width - 32, scale: scale, textScale: 1)
-        let height = (grid.rowHeight(size: grid.size(columns: 80), solid: true) * scale).rounded()
+        // The character width gives the font size, and that gives the row height.
+        let size = CGFloat(ink.max() ?? 0) / 80 / scale * 2048 / 1266
+        let grid = TextGrid(width: width, scale: scale, textScale: 1)
+        let height = (grid.rowHeight(size: size, solid: true) * scale).rounded()
         #expect(abs(filled.count - Int(height) * 12) <= 2)
     }
 
@@ -67,9 +83,43 @@ struct FoldingLayoutTests {
         defer { screen.close() }
         try await screen.show(width: 951, height: 669, sizeClass: .regular, name: "sidebar")
         let (ink, scale) = screen.inkRows()
-        // The sidebar is at most 340 points wide, and the page has 16 point margins.
-        let page = 951.0 - 340 - 32
-        #expect(CGFloat(ink.max() ?? 0) / scale > page * 0.93)
+        #expect(CGFloat(ink.max() ?? 0) >= (try artWidth(screen, scale)))
+    }
+
+    @Test("Links keep the page margin", arguments: [
+        ("compact", 466.0, 678.0, UIUserInterfaceSizeClass.compact, 16.0),
+        ("regular", 669.0, 951.0, .regular, 24.0),
+        ("beside-sidebar", 951.0, 669.0, .regular, 24.0),
+    ])
+    func linksKeepMargin(_ layout: (String, Double, Double, UIUserInterfaceSizeClass, Double)) async throws {
+        let screen = try await FoldingScreen(page: Array(repeating: "Link", count: 6), type: .directory)
+        defer { screen.close() }
+        try await screen.show(width: layout.1, height: layout.2, sizeClass: layout.3, name: "links-\(layout.0)")
+        let field = try #require(screen.addressField)
+        // The field's text starts 12 points inside its box, and the box sits on the margin.
+        let start = field.convert(field.bounds, to: screen.window).minX - 12
+        let margin = CGRect(x: start - layout.4 + 2, y: 110, width: layout.4 - 3, height: 150)
+        let links = CGRect(x: start, y: 110, width: 60, height: 150)
+        #expect(screen.pixels(in: links).contains { $0.min()! < 128 })
+        #expect(!screen.pixels(in: margin).contains { $0.min()! < 200 })
+    }
+
+    @Test("CRT mode colours every accent", arguments: CRTPhosphorColor.allCases)
+    func accentFollowsPhosphor(_ phosphor: CRTPhosphorColor) async throws {
+        func blue(_ screen: FoldingScreen) -> Int {
+            screen.pixels(in: screen.window.bounds).count { Int($0[2]) > Int(max($0[0], $0[1])) + 60 }
+        }
+        let screen = try await FoldingScreen()
+        defer {
+            UserDefaults.standard.set(false, forKey: "crtMode")
+            screen.close()
+        }
+        try await screen.show(width: 951, height: 669, sizeClass: .regular, name: "accent-blue")
+        #expect(blue(screen) > 500)
+        UserDefaults.standard.set(phosphor.rawValue, forKey: "crtPhosphorColor")
+        UserDefaults.standard.set(true, forKey: "crtMode")
+        try await screen.show(width: 951, height: 669, sizeClass: .regular, name: "accent-\(phosphor.rawValue)")
+        #expect(blue(screen) == 0)
     }
 }
 
@@ -78,7 +128,7 @@ private final class FoldingScreen {
     let window: UIWindow
     let controller: UIHostingController<AnyView>
 
-    init(page: [String]? = nil) async throws {
+    init(page: [String]? = nil, type: GopherItemType = .info) async throws {
         // A fresh install would cover the page with a tip and the What's New sheet.
         UserDefaults.standard.set(true, forKey: "hasFinishedFirstRunTips")
         UserDefaults.standard.set(WhatsNewConfig.currentVersion, forKey: "lastSeenWhatsNewVersion")
@@ -91,7 +141,7 @@ private final class FoldingScreen {
         let session = BrowserSession()
         session.urlText = "gopher.navan.dev:70/"
         session.currentLocation = GopherLocation(host: "gopher.navan.dev", selector: "/")
-        session.items = page.map { $0.map { Self.item(.info, $0) } } ?? Self.page
+        session.items = page.map { $0.map { Self.item(type, $0) } } ?? Self.page
         controller = UIHostingController(
             rootView: AnyView(ContentView(browserSession: session).modelContainer(container)))
         window = UIWindow(windowScene: scene)
@@ -139,6 +189,23 @@ private final class FoldingScreen {
         }
         return (rows, CGFloat(image.width) / window.bounds.width)
     }
+
+    /// The red, green and blue values of every pixel in an area of the window.
+    func pixels(in area: CGRect) -> [[UInt8]] {
+        let image = picture().cgImage!
+        let scale = CGFloat(image.width) / window.bounds.width
+        let part = image.cropping(to: area.applying(.init(scaleX: scale, y: scale)).integral)!
+        var data = [UInt8](repeating: 0, count: part.width * part.height * 4)
+        CGContext(data: &data, width: part.width, height: part.height, bitsPerComponent: 8,
+                  bytesPerRow: part.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            .draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
+        return stride(from: 0, to: data.count, by: 4).map { Array(data[$0..<($0 + 3)]) }
+    }
+
+    /// The width between the page margins, which the address field and its button fill on
+    /// pages up to 720 points wide.
+    var textWidth: CGFloat? { addressField.map { $0.bounds.width + 24 + 8 + 44 } }
 
     var addressField: UITextField? {
         func search(_ view: UIView) -> UITextField? {

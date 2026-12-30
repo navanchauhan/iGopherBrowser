@@ -58,6 +58,7 @@ struct FileView: View {
     @State private var previewURL: URL?
     @State private var textWidth: CGFloat = 0
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.pageMargin) private var margin
     @ScaledMetric(relativeTo: .caption) private var textScale: CGFloat = 1
     #endif
     @AppStorage("crtMode") var crtMode: Bool = false
@@ -117,7 +118,12 @@ struct FileView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        #if os(Linux)
         .padding()
+        #else
+        .padding(.vertical)
+        .padding(.horizontal, margin)
+        #endif
         .task(id: loadID) { await loadFile() }
         #if os(Linux)
         .onDisappear {

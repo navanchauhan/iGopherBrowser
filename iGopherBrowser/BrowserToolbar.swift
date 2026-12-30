@@ -78,6 +78,8 @@ struct BrowserAddressBar: View {
     let homeTooltipMessage: String
     let onHomeTooltipAutoDismiss: () -> Void
     let onGo: () -> Void
+    @Environment(\.pageMargin) private var margin
+    @AppStorage("crtMode") private var crtMode = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -100,13 +102,14 @@ struct BrowserAddressBar: View {
                     .font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
                     .background(.tint, in: .rect(cornerRadius: 12))
-                    .foregroundStyle(.white)
+                    // The phosphor colours are too bright for a white arrow.
+                    .foregroundStyle(crtMode ? .black : .white)
             }
             .keyboardShortcut(.defaultAction)
             .buttonStyle(.plain)
             .accessibilityIdentifier("go-button")
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, margin)
         .padding(.vertical, 8)
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)

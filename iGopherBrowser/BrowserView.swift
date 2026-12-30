@@ -42,7 +42,6 @@ struct BrowserView: View {
     @Environment(\.modelContext) private var modelContext
 
     @AppStorage("homeURL") var homeURL: URL = URL(string: "gopher://gopher.navan.dev:70/")!
-    @AppStorage("accentColour", store: .standard) var accentColour: Color = .blue
     #if os(Linux)
     @AppStorage("linkColour", store: .standard) var linkColour: Color = .blue
     #else
@@ -245,6 +244,7 @@ struct BrowserView: View {
                         } actions: {
                             Button("Open Home", action: handleHomeTap)
                                 .buttonStyle(.borderedProminent)
+                                .foregroundStyle(crtMode ? .black : .white)
                         }
                     }
                 }
@@ -451,8 +451,6 @@ struct BrowserView: View {
             .presentationDragIndicator(.automatic)
             #endif
         }
-        .tint(accentColour)
-        
         .onAppear {
             session.hosts = hosts
             applyScreenshotLaunchStateIfNeeded()
