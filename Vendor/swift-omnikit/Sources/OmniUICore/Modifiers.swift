@@ -167,10 +167,7 @@ public extension View {
     }
 
     func tint(_ color: Color?) -> some View {
-        if let color {
-            return AnyView(environment(\.tint, color))
-        }
-        return AnyView(environment(\.tint, nil))
+        AnyView(_TintModifier(content: AnyView(self), color: color))
     }
     func cornerRadius(_ radius: CGFloat) -> some View {
         clipShape(RoundedRectangle(cornerRadius: radius))
@@ -2319,6 +2316,21 @@ private struct _PreferredColorSchemeModifier: View, _PrimitiveView {
     }
 }
 
+private struct _TintModifier: View, _PrimitiveView {
+    typealias Body = Never
+    let content: AnyView
+    let color: Color?
+
+    func _makeNode(_ ctx: inout _BuildContext) -> _VNode {
+        var next = _UIRuntime._currentEnvironment ?? ctx.runtime._baseEnvironment
+        next.tint = color
+        ctx.runtime._recordTint(color, path: ctx.path)
+        return _UIRuntime.$_currentEnvironment.withValue(next) {
+            ctx.buildChild(content)
+        }
+    }
+}
+
 private struct _Style: View, _PrimitiveView {
     typealias Body = Never
     let content: AnyView
@@ -2326,7 +2338,8 @@ private struct _Style: View, _PrimitiveView {
     let bg: Color?
 
     func _makeNode(_ ctx: inout _BuildContext) -> _VNode {
-        .style(fg: fg, bg: bg, child: ctx.buildChild(content))
+        let env = _UIRuntime._currentEnvironment ?? ctx.runtime._baseEnvironment
+        return .style(fg: fg?._resolvingTint(env), bg: bg?._resolvingTint(env), child: ctx.buildChild(content))
     }
 }
 

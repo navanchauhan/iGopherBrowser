@@ -122,7 +122,7 @@ public struct Text: View, _PrimitiveView {
                     case .lowercase: s = s.lowercased()
                     }
                 }
-                return _StyledTextSegment(s, fg: seg.fg, bold: seg.isBold, italic: seg.isItalic)
+                return _StyledTextSegment(s, fg: seg.fg?._resolvingTint(env), bold: seg.isBold, italic: seg.isItalic)
             }
             let node: _VNode = .styledText(transformed)
             if truncMode != .tail {

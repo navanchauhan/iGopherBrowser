@@ -59,6 +59,13 @@ public struct Color: Hashable, Sendable, ShapeStyle {
 
     public static let accentColor = Color("accentColor")
     public static let tint = Color("tint")
+
+    /// `Color.tint` stands for the nearest `.tint(_:)`, so it is settled where it is used.
+    func _resolvingTint(_ env: EnvironmentValues) -> Color {
+        guard name == Color.tint.name else { return self }
+        let tint = env.tint ?? .accentColor
+        return Color(tint.name, alpha: tint.alpha * alpha)
+    }
     public static let black = Color("black")
     public static let white = Color("white")
     public static let gray = Color("gray")
@@ -122,7 +129,7 @@ extension Color: View, _PrimitiveView {
     func _makeNode(_ ctx: inout _BuildContext) -> _VNode {
         // A Color used as a View fills the entire proposed region with a solid fill,
         // just like SwiftUI's `Color.red` filling its container.
-        .gradient(_GradientNode(kind: .linear(startPoint: UnitPoint(x: 0.5, y: 0), endPoint: UnitPoint(x: 0.5, y: 1)), colors: [self]))
+        .gradient(_GradientNode(kind: .linear(startPoint: UnitPoint(x: 0.5, y: 0), endPoint: UnitPoint(x: 0.5, y: 1)), colors: [_resolvingTint(_UIRuntime._currentEnvironment ?? ctx.runtime._baseEnvironment)]))
     }
 }
 

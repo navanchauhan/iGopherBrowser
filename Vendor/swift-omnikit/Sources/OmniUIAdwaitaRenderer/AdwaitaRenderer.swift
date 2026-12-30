@@ -378,6 +378,10 @@ public final class AdwaitaApp<Root: View>: @unchecked Sendable {
                 callbackBox.lastPreferredColorScheme = activePreferredColorScheme
                 callbackBox.hasAppliedColorScheme = true
             }
+            if callbackBox.lastWindowTint != runtime.lastWindowTint {
+                callbackBox.lastWindowTint = runtime.lastWindowTint
+                omni_adw_set_accent_color(runtime.lastWindowTint.flatMap(AdwaitaNodeBuilder.accentCSS))
+            }
             #endif
             AdwaitaSemanticDumper.dumpIfRequested(snapshot.root, section: "RAW")
             let presentation = AdwaitaPresentationExtractor.extract(from: snapshot.root)
@@ -833,6 +837,7 @@ final class CallbackBox: @unchecked Sendable {
     var previousSyncedHeaderActions: [AdwaitaHeaderToolbar.Action]?
     var lastPreferredColorScheme: ColorScheme?
     var hasAppliedColorScheme = false
+    var lastWindowTint: Color?
     var didCompleteAutomationSequence = false
     var lastChanges: [SemanticChange] = []
 

@@ -53,6 +53,8 @@ void omni_adw_app_set_default_size(OmniAdwApp *app, int32_t width, int32_t heigh
 void omni_adw_app_present_main_window(OmniAdwApp *app);
 void omni_adw_app_set_cursor(OmniAdwApp *app, const char *cursor_name);
 void omni_adw_set_color_scheme(const char *scheme);
+// Accent for the controls GTK and libadwaita draw; NULL goes back to the desktop's.
+void omni_adw_set_accent_color(const char *css_color);
 void omni_adw_register_dynamic_css(const char *css_rule);
 void omni_adw_begin_css_batch(void);
 void omni_adw_end_css_batch(void);

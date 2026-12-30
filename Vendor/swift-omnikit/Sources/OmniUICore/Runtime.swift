@@ -411,6 +411,9 @@ public final class _UIRuntime: @unchecked Sendable {
     var _buildingSemanticSnapshot = false
     public private(set) var lastPreferredColorScheme: ColorScheme?
     private var framePreferredColorScheme: ColorScheme?
+    /// The tint that covers everything in the window, for controls the platform draws.
+    public private(set) var lastWindowTint: Color?
+    private var frameTints: [(pathKey: String, color: Color?)] = []
     private var defaultShareURLAction: OpenURLAction = OpenURLAction()
 
     public init() {
@@ -435,6 +438,32 @@ public final class _UIRuntime: @unchecked Sendable {
 
     func _recordPreferredColorScheme(_ scheme: ColorScheme) {
         framePreferredColorScheme = scheme
+    }
+
+    func _recordTint(_ color: Color?, path: [Int]) {
+        frameTints.append((_viewPathKey(path: path), color))
+    }
+
+    /// The innermost tint with nothing in the window outside it. A tint on one control is not one,
+    /// and an open sheet does not count: it is built beside the window's own views.
+    private func _windowTint() -> Color? {
+        guard !frameTints.isEmpty else { return nil }
+        let sheets = _viewPathKey(path: [Self._overlayPathSentinel])
+        var result: Color?
+        for tint in frameTints {
+            // Every other view is either below the tint or around it.
+            guard _frameAlivePathKeys.allSatisfy({
+                $0 == tint.pathKey || Self._isPathKey($0, below: tint.pathKey)
+                    || Self._isPathKey(tint.pathKey, below: $0) || Self._isPathKey($0, below: sheets)
+            }) else { break }
+            result = tint.color
+        }
+        return result
+    }
+
+    private static func _isPathKey(_ key: String, below parent: String) -> Bool {
+        // The root's own key has no components: "view:".
+        key.hasPrefix(parent.hasSuffix(":") ? parent : parent + ".")
     }
 
     /// Deliver a URL to the top-level `onOpenURL` handler registered in the environment.
@@ -624,6 +653,7 @@ public final class _UIRuntime: @unchecked Sendable {
         let runtimeID = "runtime:\(ObjectIdentifier(self)):"
         _OmniRepresentableFallback.beginFrame(runtimeID: runtimeID)
         framePreferredColorScheme = nil
+        frameTints.removeAll(keepingCapacity: true)
         let sizeChanged = (_lastRenderedSize != size)
         if sizeChanged {
             _viewCache.removeAll(keepingCapacity: true)
@@ -674,6 +704,7 @@ public final class _UIRuntime: @unchecked Sendable {
         _frameDirtyEverything = false
         _frameDirtyPaths.removeAll(keepingCapacity: true)
         lastPreferredColorScheme = framePreferredColorScheme
+        lastWindowTint = _windowTint()
         let runtimeID = "runtime:\(ObjectIdentifier(self)):"
         _OmniRepresentableFallback.endFrame(runtimeID: runtimeID)
         let alivePathKeys = _frameAlivePathKeys

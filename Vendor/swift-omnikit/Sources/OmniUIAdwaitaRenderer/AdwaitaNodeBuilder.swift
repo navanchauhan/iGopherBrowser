@@ -1096,6 +1096,21 @@ enum AdwaitaNodeBuilder {
         if let cssColor = concreteCSSColor(base: base, alpha: alpha) {
             return dynamicColorCSSClass(prefix: prefix, base: base, alpha: alpha, cssColor: cssColor)
         }
+        // The fixed classes rank below the default text color, which would win on labels and icons.
+        if prefix == "omni-fg" {
+            switch base {
+            case "accentcolor", "tint":
+                if alpha > 0.999 {
+                    return dynamicColorCSSClass(prefix: prefix, base: base, alpha: alpha, cssColor: "@accent_color")
+                }
+            case "red", "orange", "yellow", "green", "mint", "teal", "cyan", "blue", "indigo", "purple", "pink", "brown":
+                if let cssColor = cssColorLiteral(color) {
+                    return dynamicColorCSSClass(prefix: prefix, base: base, alpha: alpha, cssColor: cssColor)
+                }
+            default:
+                break
+            }
+        }
         switch base {
         case "primary":
             return "\(prefix)-primary"
@@ -1260,6 +1275,11 @@ enum AdwaitaNodeBuilder {
         if dx < 0, dy >= 0 { return "to bottom left" }
         if dx >= 0, dy < 0 { return "to top right" }
         return "to top left"
+    }
+
+    /// The CSS color for a window's accent, or nil to keep the desktop's own.
+    static func accentCSS(for tint: Color) -> String? {
+        tint.name == Color.accentColor.name ? nil : cssColorLiteral(tint.rawValue)
     }
 
     private static func cssColorLiteral(_ color: String) -> String? {

@@ -268,8 +268,9 @@ private struct _ShapeStyle: View, _PrimitiveView {
         guard case .shape(var s) = n else { return n }
         s.fillStyle = fill
         s.strokeStyle = stroke
-        if let fillColor { s.fillColor = fillColor }
-        if let strokeColor { s.strokeColor = strokeColor }
+        let env = _UIRuntime._currentEnvironment ?? ctx.runtime._baseEnvironment
+        if let fillColor { s.fillColor = fillColor._resolvingTint(env) }
+        if let strokeColor { s.strokeColor = strokeColor._resolvingTint(env) }
         return .shape(s)
     }
 }
