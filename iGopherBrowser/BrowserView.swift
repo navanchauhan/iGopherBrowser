@@ -111,6 +111,7 @@ struct BrowserView: View {
 
     @FocusState private var isURLFocused: Bool
     @State private var listWidth: CGFloat = 0
+    @State private var topInset: CGFloat = 0
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -188,6 +189,10 @@ struct BrowserView: View {
                             .listStyle(.plain)
                             #if !os(Linux)
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
+                            // iPhone Duo has no status bar above the page, so keep the first
+                            // line away from the rounded corners.
+                            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
+                            .contentMargins(.top, max(0, 16 - topInset), for: .scrollContent)
                             #endif
                             .environment(\.defaultMinListRowHeight, 0)
                             .scrollContentBackground(crtMode ? .hidden : .automatic)

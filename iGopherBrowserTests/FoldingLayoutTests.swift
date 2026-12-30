@@ -6,8 +6,8 @@ import Testing
 import UIKit
 @testable import iGopherBrowser
 
-/// Renders the browser at the sizes iPhone Duo uses. Set LAYOUT_IMAGES to a folder to save
-/// pictures. BrowserEndToEndTests covers keeping your place when the size class changes.
+/// Renders the browser at the sizes iPhone Duo uses. The test report keeps the pictures, and
+/// LAYOUT_IMAGES can name a folder to save them in. BrowserEndToEndTests covers keeping your place when the size class changes.
 @MainActor
 struct FoldingLayoutTests {
     @Test("The browser fills both displays", arguments: [
@@ -79,6 +79,10 @@ private final class FoldingScreen {
     let controller: UIHostingController<AnyView>
 
     init(page: [String]? = nil) async throws {
+        // A fresh install would cover the page with a tip and the What's New sheet.
+        UserDefaults.standard.set(true, forKey: "hasFinishedFirstRunTips")
+        UserDefaults.standard.set(WhatsNewConfig.currentVersion, forKey: "lastSeenWhatsNewVersion")
+        UserDefaults.standard.set(false, forKey: "crtMode")
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let container = try ModelContainer(
             for: Bookmark.self, HistoryItem.self,
@@ -103,8 +107,10 @@ private final class FoldingScreen {
         window.frame = CGRect(x: 0, y: 0, width: width, height: height)
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(900))
+        let picture = try #require(picture().pngData())
+        Attachment.record(picture, named: "\(name).png")
         guard let folder = ProcessInfo.processInfo.environment["LAYOUT_IMAGES"] else { return }
-        try picture().pngData()?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+        try picture.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
     }
 
     private func picture() -> UIImage {
